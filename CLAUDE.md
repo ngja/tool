@@ -11,6 +11,9 @@ This is a Next.js 16 application using React 19.3 and TypeScript, using Turbopac
 - `npm run dev` - Start development server with Turbopack optimization (runs on port 3001)
 - `npm run build` - Build production bundle with Turbopack
 - `npm start` - Start production server
+- `npm test` - Run all Vitest tests. **`tests/buzzer/` runs against the remote Supabase project and creates real data** (anonymous users, rooms)
+- `npm run test:unit` - Unit tests under `lib/` only (no network)
+- `npm run db:push -- --yes` - Apply `supabase/migrations/` to the linked remote Supabase project (wraps `supabase db push --remote`, reads `SUPABASE_DB_PASSWORD` from `.env.local`)
 - `npm run lint` - Run ESLint (flat config in `eslint.config.mjs`, `eslint-config-next`). Legacy issues are downgraded to warnings; new code should not add errors
 
 ## Architecture
@@ -56,6 +59,7 @@ The application provides developer utility tools across 6 main categories:
 
 #### Collaboration Tools
 19. **Planning Poker** (`/collaboration/planning-poker`): Real-time planning poker rooms (`/collaboration/planning-poker/[roomId]`) built on Liveblocks
+20. **Buzzer** (`/collaboration/buzzer`): Real-time quiz buzzer on Supabase. Participant `/collaboration/buzzer/[code]`, host `[code]/host`, big-screen display `[code]/display`. Ordering uses server time; all writes go through security-definer RPCs (tables have RLS with no policies); participants get state signals over a private Realtime Broadcast channel `room:{CODE}` and read their own view via `get_my_view`; host/display poll `get_room_view` with a version shortcut
 
 ### Styling System
 - **Tailwind CSS v4**: Uses new CSS-first approach with `@import "tailwindcss"`
@@ -76,6 +80,8 @@ The application provides developer utility tools across 6 main categories:
 - **Styling**: Tailwind CSS v4, clsx, tailwind-merge for conditional styling
 - **Theme**: next-themes for dark/light mode switching
 - **Realtime**: Liveblocks (`@liveblocks/client`, `@liveblocks/react`) for Planning Poker; room types and hooks in `liveblocks.config.ts`, requires `NEXT_PUBLIC_LIVEBLOCKS_PUBLIC_KEY` in `.env.local`
+- **Supabase**: `@supabase/supabase-js` for Buzzer (anonymous auth per role: `lib/supabase/client.ts`; API/hooks/logic in `lib/buzzer/`; SQL in `supabase/migrations/`). Requires `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` (and `SUPABASE_DB_PASSWORD` for `db:push`) in `.env.local`. Free plan: 50 participants per room cap (`app_config.max_participants_per_room`), project pauses after 7 days idle
+- **Testing**: Vitest (`vitest.config.ts` loads `.env.local`)
 
 ### TypeScript Configuration
 - Strict mode enabled with path aliases (`@/*` maps to root directory)

@@ -9,7 +9,7 @@
 - **Language**: TypeScript
 - **Build Tool**: Turbopack
 - **Styling**: Dark/Light 모드 지원
-- **Realtime**: Liveblocks (Planning Poker)
+- **Realtime**: Liveblocks (Planning Poker), Supabase (Buzzer: Postgres RPC + Realtime Broadcast + 익명 로그인)
 
 ## 시작하기
 
@@ -29,10 +29,38 @@ npm run dev
 
 ### 환경 변수
 
-Planning Poker는 [Liveblocks](https://liveblocks.io) 공개 키가 필요합니다. `.env.local`에 설정합니다.
+`.env.local`에 설정합니다.
 
 ```bash
+# Planning Poker (Liveblocks)
 NEXT_PUBLIC_LIVEBLOCKS_PUBLIC_KEY=pk_...
+
+# Buzzer (Supabase)
+NEXT_PUBLIC_SUPABASE_URL=https://<project-ref>.supabase.co
+NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=sb_publishable_...
+# 마이그레이션 적용(npm run db:push)에만 사용
+SUPABASE_DB_PASSWORD=...
+```
+
+### Supabase 설정 (Buzzer)
+
+1. Supabase 프로젝트를 만들고 CLI로 연결합니다.
+   ```bash
+   npx supabase login
+   npx supabase link --project-ref <project-ref>
+   ```
+2. 마이그레이션(`supabase/migrations/`)을 원격 DB에 적용합니다.
+   ```bash
+   npm run db:push -- --yes
+   ```
+3. 대시보드 **Authentication → Sign In / Providers** 에서 **Anonymous sign-ins** 를 켭니다.
+4. **Authentication → Rate Limits** 에서 익명 로그인 한도를 시간당 500 으로 올립니다. (한 행사장 와이파이처럼 같은 IP에서 많은 사람이 들어오는 경우 대비)
+
+### 테스트
+
+```bash
+npm test          # 전체 (tests/buzzer 는 원격 Supabase 에 실제 데이터를 만든다)
+npm run test:unit # lib/ 단위 테스트만 (네트워크 없음)
 ```
 
 ### 프로덕션 빌드
@@ -169,6 +197,26 @@ npm start
 - 카드 선택 후 동시 공개, 평균값 계산
 - 미투표 참여자 재촉(Nudge), 전원 일치 시 축하 효과
 
+#### Buzzer
+- 퀴즈·이벤트용 실시간 온라인 부저. 누른 순서는 **서버 시각**으로 판정합니다.
+- 화면 세 가지
+  - **진행자** (`/collaboration/buzzer/<CODE>/host`): 부저 열기·마감·다음 라운드, 정답/오답 판정, 점수 ±, 패널티 해제, 내보내기, 설정, 참여 QR과 링크
+  - **참여자** (`/collaboration/buzzer/<CODE>`): 휴대폰용 큰 버튼, 내 순위·차례·패널티 카운트다운
+  - **전광판** (`/collaboration/buzzer/<CODE>/display`): 큰 화면용. 대기 중엔 참여 QR, 라운드 중엔 순서와 정답자, 점수 상위 10명
+- 설정: 1등만/전체 순서 표시, 참여자에게 결과 보내기, 점수 기록, 오답 시 다음 사람에게 차례, 오답 패널티(5~300초, 라운드를 넘어 유지), 최대 인원
+- 진행자 링크(`?key=`)를 연 기기가 진행자가 됩니다. 다른 기기로 옮기면 이전 기기는 권한을 잃습니다.
+
+##### 행사 전 체크리스트
+- Supabase 무료 플랜은 **7일 동안 활동이 없으면 프로젝트가 일시정지**됩니다. 행사 전날과 당일 아침에 방을 하나 만들어 부저가 동작하는지 확인하세요.
+- 방 인원 상한은 기본 50명입니다(무료 플랜 동시 접속 200, 초당 메시지 100 기준). 예상 인원이 넘으면 아래처럼 상한을 올리되 **Pro 플랜이 필요**합니다.
+  ```sql
+  update app_config set value = '100' where key = 'max_participants_per_room';
+  ```
+- 부하 확인: 진행자 화면에서 방을 만든 뒤 아래를 실행하고 "부저 열기"를 누르면 N명이 동시에 누릅니다.
+  ```bash
+  node --env-file=.env.local scripts/buzzer-load.mjs --code <CODE> --n 40
+  ```
+
 ## 프로젝트 구조
 
 ```
@@ -199,14 +247,20 @@ tool/
 │   │   ├── base-converter/
 │   │   └── cidr/
 │   └── collaboration/       # 협업 도구
-│       └── planning-poker/
+│       ├── planning-poker/
+│       └── buzzer/          # 로비, [code]/(참여자), [code]/host, [code]/display
 ├── components/              # React 컴포넌트
 │   ├── ui/                 # shadcn/ui 컴포넌트
 │   ├── app-sidebar.tsx     # 사이드바 네비게이션
 │   ├── header.tsx          # 헤더 (breadcrumb, 테마 토글)
 │   └── search-dialog.tsx   # 도구 검색 (Ctrl/⌘+K)
 ├── lib/                    # 유틸리티 함수
-│   └── utils.ts           # cn() 함수 등
+│   ├── utils.ts           # cn() 함수 등
+│   ├── supabase/          # Supabase 클라이언트(역할별 익명 세션)
+│   └── buzzer/            # 부저 타입, RPC 래퍼, 훅, 순수 로직
+├── supabase/migrations/    # 부저 스키마·RPC·Realtime 권한 (SQL)
+├── tests/buzzer/           # 원격 Supabase 대상 통합 테스트
+├── scripts/                # db-push, 부저 부하 확인
 └── liveblocks.config.ts    # Liveblocks 클라이언트/타입 설정
 ```
 
