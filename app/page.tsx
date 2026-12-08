@@ -161,6 +161,11 @@ const categories: Category[] = [
         description: "협업을 위한 플래닝 포커",
         url: "/collaboration/planning-poker",
       },
+      {
+        title: "Buzzer",
+        description: "실시간 온라인 부저",
+        url: "/collaboration/buzzer",
+      },
     ],
   },
 ]

@@ -143,6 +143,10 @@ const items: MenuItem[] = [
         title: "Planning Poker",
         url: "/collaboration/planning-poker",
       },
+      {
+        title: "Buzzer",
+        url: "/collaboration/buzzer",
+      },
     ],
   },
 ]

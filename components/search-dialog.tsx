@@ -10,7 +10,7 @@ import {
   CommandItem,
   CommandList,
 } from "@/components/ui/command"
-import { Clock, Braces, Type, Dices, Cpu, Users, Home } from "lucide-react"
+import { Clock, Braces, Type, Dices, Cpu, Users, Home, BellRing } from "lucide-react"
 
 type SearchContextType = {
   open: boolean
@@ -66,6 +66,7 @@ const tools: Tool[] = [
 
   // Collaboration
   { title: "Planning Poker", description: "협업을 위한 플래닝 포커", url: "/collaboration/planning-poker", category: "Collaboration", icon: Users },
+  { title: "Buzzer", description: "실시간 온라인 부저", url: "/collaboration/buzzer", category: "Collaboration", icon: BellRing },
 ]
 
 export function SearchProvider({ children }: { children: React.ReactNode }) {
