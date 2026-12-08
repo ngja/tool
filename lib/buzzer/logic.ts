@@ -1,4 +1,4 @@
-import type { DisplayMode, RoundInfo } from "./types"
+import type { BuzzerErrorCode, DisplayMode, RoundInfo } from "./types"
 
 const CODE_PATTERN = /^[A-HJ-NP-Z2-9]{6}$/
 
@@ -40,4 +40,17 @@ export function createSingleFlight<A extends unknown[], R>(
       inFlight = false
     })
   }
+}
+
+const FATAL_CODES: BuzzerErrorCode[] = ["not_host", "room_not_found", "invalid_key", "invalid_secret"]
+
+/** 다시 시도해도 풀리지 않는 오류인지. 나머지(네트워크 등)는 일시적 오류로 보고 배너만 띄운 채 계속 시도한다 */
+export function isFatalRoomError(code: BuzzerErrorCode | null): boolean {
+  return code !== null && FATAL_CODES.includes(code)
+}
+
+/** 방 전체 Broadcast(1+N 메시지)는 1초에 한 번만: 마지막 전송 뒤 남은 대기 시간(ms) */
+export function broadcastCooldownLeft(lastAt: number | null, now: number, ms = 1000): number {
+  if (lastAt === null) return 0
+  return Math.max(0, lastAt + ms - now)
 }

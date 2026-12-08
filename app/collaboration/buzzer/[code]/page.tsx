@@ -83,20 +83,34 @@ export default function BuzzerParticipantPage({ params }: { params: Promise<{ co
   const refresh = useCallback(async () => {
     try {
       setView(await api.getMyView(code))
+      setNotice("")
     } catch (e) {
       handleLoadError(e)
     }
   }, [api, code, handleLoadError])
 
-  // 첫 로딩
+  // 첫 로딩: 일시적 오류(행사장 와이파이, 익명 로그인 한도 등)면 3초마다 다시 시도한다
   useEffect(() => {
     let cancelled = false
-    api
-      .getMyView(code)
-      .then((v) => !cancelled && setView(v))
-      .catch((e) => !cancelled && handleLoadError(e))
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const load = () => {
+      api
+        .getMyView(code)
+        .then((v) => {
+          if (cancelled) return
+          setView(v)
+          setNotice("")
+        })
+        .catch((e) => {
+          if (cancelled) return
+          handleLoadError(e)
+          if (!(e instanceof BuzzerError && e.code === "room_not_found")) timer = setTimeout(load, 3000)
+        })
+    }
+    load()
     return () => {
       cancelled = true
+      clearTimeout(timer)
     }
   }, [api, code, handleLoadError])
 
@@ -125,16 +139,26 @@ export default function BuzzerParticipantPage({ params }: { params: Promise<{ co
     },
     [refresh],
   )
-  useRoomEvents("participant", code, onEvent, joined)
+  const { connected } = useRoomEvents("participant", code, onEvent, joined, view?.participant?.id ?? null)
+
+  // 실시간 채널이 끊겨 있는 동안에는 5초마다 직접 다시 읽는다(신호를 놓쳐도 화면이 맞춰지도록)
+  useEffect(() => {
+    if (!joined || connected) return
+    const id = setInterval(() => void refresh(), 5000)
+    return () => clearInterval(id)
+  }, [joined, connected, refresh])
 
   const penaltySeconds = useCountdown(view?.penalty_remaining_ms ?? null)
 
   const press = useMemo(
     () =>
       createSingleFlight(async (current: MyView) => {
-        if (current.round.status !== "open" || current.my_buzz) return
+        if (current.my_buzz) return
+        // 화면은 잠김인데 실제로는 열렸을 수 있다(신호 유실). 누르면 서버 상태부터 다시 읽는다.
+        if (current.round.status !== "open") return refresh()
         try {
           const res = await api.buzz(current.round.id)
+          setNotice("")
           if (res.ok) {
             navigator.vibrate?.(60)
             setView((v) => (v ? { ...v, my_buzz: { rank: res.rank, delta_ms: res.delta_ms, result: null } } : v))
@@ -178,7 +202,21 @@ export default function BuzzerParticipantPage({ params }: { params: Promise<{ co
   }
 
   if (!view) {
-    return <div className="flex min-h-[60vh] items-center justify-center text-muted-foreground">방에 연결하는 중...</div>
+    return (
+      <div className="flex min-h-[60vh] flex-col items-center justify-center gap-3 p-6 text-center text-muted-foreground">
+        <p>방에 연결하는 중...</p>
+        {notice && (
+          <>
+            <p className="text-sm text-destructive" role="alert">
+              {notice} 자동으로 다시 시도합니다.
+            </p>
+            <Button variant="outline" size="sm" onClick={() => void refresh()}>
+              지금 다시 시도
+            </Button>
+          </>
+        )}
+      </div>
+    )
   }
 
   if (view.kicked) {

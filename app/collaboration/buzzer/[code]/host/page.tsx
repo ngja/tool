@@ -1,6 +1,6 @@
 "use client"
 
-import { Suspense, use, useCallback, useEffect, useMemo, useState } from "react"
+import { Suspense, use, useCallback, useEffect, useMemo, useRef, useState } from "react"
 import Link from "next/link"
 import { useRouter, useSearchParams } from "next/navigation"
 import { Check, Copy, Lock, Monitor, Play, SkipForward, Users } from "lucide-react"
@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { BuzzerError, buzzerApi, describeError, type HostLinks } from "@/lib/buzzer/api"
 import { usePolling } from "@/lib/buzzer/hooks"
-import { pollInterval } from "@/lib/buzzer/logic"
+import { broadcastCooldownLeft, isFatalRoomError, pollInterval } from "@/lib/buzzer/logic"
 import type { RoundStatus } from "@/lib/buzzer/types"
 import { BuzzList } from "../../_components/buzz-list"
 import { HostSettings } from "../../_components/host-settings"
@@ -107,10 +107,17 @@ function HostRoom({ code }: { code: string }) {
     }
   }, [api, code, isHost, links])
 
-  const run = async (action: () => Promise<unknown>) => {
+  // 방 전체 신호(1+N 메시지)를 보내는 조작은 1초 간격을 둔다. 빨리 누르면 기다렸다가 보낸다.
+  const lastBroadcastRef = useRef<number | null>(null)
+  const run = async (action: () => Promise<unknown>, broadcast = true) => {
     setBusy(true)
     setActionError("")
     try {
+      if (broadcast) {
+        const wait = broadcastCooldownLeft(lastBroadcastRef.current, Date.now())
+        if (wait > 0) await new Promise((r) => setTimeout(r, wait))
+        lastBroadcastRef.current = Date.now()
+      }
       await action()
     } catch (e) {
       setActionError(describeError(e))
@@ -121,7 +128,7 @@ function HostRoom({ code }: { code: string }) {
   }
 
   const errorCode = error instanceof BuzzerError ? error.code : null
-  if (claimError || errorCode === "not_host" || errorCode === "room_not_found") {
+  if (claimError || isFatalRoomError(errorCode)) {
     const message =
       claimError ||
       (errorCode === "not_host"
@@ -164,7 +171,7 @@ function HostRoom({ code }: { code: string }) {
         </span>
       </div>
 
-      {(actionError || (!!error && !errorCode)) && (
+      {(actionError || (!!error && !isFatalRoomError(errorCode))) && (
         <p className="rounded-md border border-destructive/50 bg-destructive/10 px-3 py-2 text-sm text-destructive" role="alert">
           {actionError || "서버와 연결이 불안정합니다. 잠시 후 자동으로 다시 시도합니다."}
         </p>
@@ -218,9 +225,9 @@ function HostRoom({ code }: { code: string }) {
               <Scoreboard
                 participants={view.participants}
                 showScores={settings.scoring_enabled}
-                onAdjust={settings.scoring_enabled ? (p, delta) => run(() => api.adjustScore(p.id, delta)) : undefined}
+                onAdjust={settings.scoring_enabled ? (p, delta) => run(() => api.adjustScore(p.id, delta), false) : undefined}
                 onKick={(p) => run(() => api.kick(p.id))}
-                onClearPenalty={(p) => run(() => api.clearPenalty(p.id))}
+                onClearPenalty={(p) => run(() => api.clearPenalty(p.id), false)}
               />
             </CardContent>
           </Card>

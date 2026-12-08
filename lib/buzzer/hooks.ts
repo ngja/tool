@@ -6,8 +6,10 @@ import { ensureSession, getSupabase, type BuzzerRole } from "@/lib/supabase/clie
 import type { RoomEvent } from "./types"
 
 /**
- * room:{CODE} 비공개 채널 구독.
+ * room:{CODE} 비공개 채널 구독. personalId 를 주면 개인 토픽 room:{CODE}:{personalId} 도 함께 받는다
+ * (패널티 해제·점수 조정처럼 한 사람에게만 필요한 신호).
  * 구독 성공, 화면 복귀(visibilitychange), 네트워크 복구(online) 때마다 { kind: "resync" } 를 보낸다.
+ * 화면 복귀 때는 소켓이 겉으로 joined 여도 반쯤 끊겨 있을 수 있어(휴대폰 절전, NAT 만료) 항상 새로 연결한다.
  * 참여자는 join_room 이후에만 구독 권한이 생기므로 enabled 로 시점을 늦춘다.
  */
 export function useRoomEvents(
@@ -15,6 +17,7 @@ export function useRoomEvents(
   code: string | null,
   onEvent: (event: RoomEvent) => void,
   enabled = true,
+  personalId: string | null = null,
 ): { connected: boolean } {
   const [connected, setConnected] = useState(false)
   const onEventRef = useRef(onEvent)
@@ -25,35 +28,51 @@ export function useRoomEvents(
   useEffect(() => {
     if (!code || !enabled) return
     const client = getSupabase(role)
-    let channel: RealtimeChannel | null = null
+    const topics = personalId ? [`room:${code}`, `room:${code}:${personalId}`] : [`room:${code}`]
+    let channels: RealtimeChannel[] = []
+    let generation = 0
     let cancelled = false
     let retryTimer: ReturnType<typeof setTimeout> | undefined
 
-    const subscribe = async () => {
+    const subscribe = async (forceReconnect = false) => {
       clearTimeout(retryTimer)
+      const mine = ++generation
+      const old = channels
+      channels = []
+      for (const ch of old) await client.removeChannel(ch)
+      if (forceReconnect) await client.realtime.disconnect()
       await ensureSession(client)
       await client.realtime.setAuth()
-      if (cancelled) return
-      if (channel) await client.removeChannel(channel)
-      const next = client.channel(`room:${code}`, { config: { private: true } })
-      channel = next
-      next.on("broadcast", { event: "room_event" }, ({ payload }) => onEventRef.current(payload as RoomEvent))
-      next.subscribe((status) => {
-        if (cancelled || channel !== next) return
-        setConnected(status === "SUBSCRIBED")
-        if (status === "SUBSCRIBED") onEventRef.current({ kind: "resync" })
-        if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
-          retryTimer = setTimeout(() => void subscribe(), 2000)
-        }
+      if (cancelled || mine !== generation) return
+      const joined = new Set<string>()
+      setConnected(false)
+      channels = topics.map((topic) => {
+        const ch = client.channel(topic, { config: { private: true } })
+        ch.on("broadcast", { event: "room_event" }, ({ payload }) => onEventRef.current(payload as RoomEvent))
+        ch.subscribe((status) => {
+          if (cancelled || mine !== generation) return
+          if (status === "SUBSCRIBED") {
+            joined.add(topic)
+            if (joined.size === topics.length) {
+              setConnected(true)
+              onEventRef.current({ kind: "resync" })
+            }
+          } else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED") {
+            joined.delete(topic)
+            setConnected(false)
+            if (status !== "CLOSED") retryTimer = setTimeout(() => void subscribe(), 2000)
+          }
+        })
+        return ch
       })
     }
 
     const onVisible = () => {
       if (document.visibilityState !== "visible") return
       onEventRef.current({ kind: "resync" })
-      if (channel?.state !== "joined") void subscribe()
+      void subscribe(true)
     }
-    const onOnline = () => void subscribe()
+    const onOnline = () => void subscribe(true)
 
     void subscribe()
     document.addEventListener("visibilitychange", onVisible)
@@ -63,10 +82,10 @@ export function useRoomEvents(
       clearTimeout(retryTimer)
       document.removeEventListener("visibilitychange", onVisible)
       window.removeEventListener("online", onOnline)
-      if (channel) void client.removeChannel(channel)
+      for (const ch of channels) void client.removeChannel(ch)
       setConnected(false)
     }
-  }, [role, code, enabled])
+  }, [role, code, enabled, personalId])
 
   return { connected }
 }

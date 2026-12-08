@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest"
-import { createSingleFlight, formatDelta, normalizeRoomCode, pollInterval, visibleBuzzes } from "./logic"
+import { broadcastCooldownLeft, createSingleFlight, formatDelta, isFatalRoomError, normalizeRoomCode, pollInterval, visibleBuzzes } from "./logic"
 
 test("normalizeRoomCode", () => {
   expect(normalizeRoomCode(" abc234 ")).toBe("ABC234")
@@ -62,4 +62,20 @@ test("createSingleFlight: 실패해도 다음 호출은 다시 실행된다", as
   })
   await expect(fn()).rejects.toThrow("boom")
   await expect(fn()).rejects.toThrow("boom")
+})
+
+test("isFatalRoomError: 권한·방 없음은 치명적, 네트워크(unknown) 등은 일시적이라 배너로 알린다", () => {
+  expect(isFatalRoomError("not_host")).toBe(true)
+  expect(isFatalRoomError("room_not_found")).toBe(true)
+  expect(isFatalRoomError("invalid_key")).toBe(true)
+  expect(isFatalRoomError("unknown")).toBe(false)
+  expect(isFatalRoomError(null)).toBe(false)
+})
+
+test("broadcastCooldownLeft: 방 전체 신호를 보낸 뒤 1초 동안은 남은 ms, 이후는 0", () => {
+  expect(broadcastCooldownLeft(null, 5000)).toBe(0)
+  expect(broadcastCooldownLeft(5000, 5000)).toBe(1000)
+  expect(broadcastCooldownLeft(5000, 5600)).toBe(400)
+  expect(broadcastCooldownLeft(5000, 6000)).toBe(0)
+  expect(broadcastCooldownLeft(5000, 9000)).toBe(0)
 })
