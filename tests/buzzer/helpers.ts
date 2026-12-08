@@ -22,3 +22,38 @@ export async function rpc<T>(client: SupabaseClient, fn: string, args?: object):
   if (error) throw new Error(error.message)
   return data as T
 }
+
+export type Player = { client: SupabaseClient; uid: string; participantId: string; name: string }
+export type RoomFixture = {
+  code: string
+  hostSecret: string
+  displayKey: string
+  host: SupabaseClient
+  display: SupabaseClient
+  players: Player[]
+}
+
+/** 진행자 1, 등록된 전광판 1, 참여자 n 명으로 방을 만든다 */
+export async function setupRoom(n: number): Promise<RoomFixture> {
+  const host = (await newAnonClient()).client
+  const [created] = await rpc<{ code: string; host_secret: string; display_key: string }[]>(host, "create_room")
+  const display = (await newAnonClient()).client
+  await rpc(display, "register_display", { p_code: created.code, p_key: created.display_key })
+  const players: Player[] = []
+  for (let i = 0; i < n; i++) {
+    const { client, uid } = await newAnonClient()
+    const name = `P${i + 1}`
+    const [joined] = await rpc<{ participant_id: string; name: string }[]>(client, "join_room", {
+      p_code: created.code,
+      p_name: name,
+    })
+    players.push({ client, uid, participantId: joined.participant_id, name })
+  }
+  return { code: created.code, hostSecret: created.host_secret, displayKey: created.display_key, host, display, players }
+}
+
+/** 참여자 시점의 현재 라운드 id */
+export async function currentRoundId(player: { client: SupabaseClient }, code: string): Promise<string> {
+  const view = await rpc<{ round: { id: string } }>(player.client, "get_my_view", { p_code: code })
+  return view.round.id
+}
