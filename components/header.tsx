@@ -1,6 +1,7 @@
 "use client"
 
 import {usePathname} from "next/navigation"
+import Link from "next/link"
 import {SidebarTrigger} from "@/components/ui/sidebar"
 import {ThemeToggle} from "@/components/theme-toggle"
 import {useSearch} from "@/components/search-dialog"
@@ -29,17 +30,19 @@ export function Header() {
     const segments = pathname.split('/').filter(Boolean)
 
     if (segments.length === 0) {
-      return [{ label: "Home", href: "/", isLast: true }]
+      return [{ label: "Home", href: "/", isLast: true, isLink: false }]
     }
 
-    const breadcrumbs = [{ label: "Home", href: "/", isLast: false }]
+    const breadcrumbs = [{ label: "Home", href: "/", isLast: false, isLink: true }]
 
     segments.forEach((segment, index) => {
       const href = '/' + segments.slice(0, index + 1).join('/')
       const isLast = index === segments.length - 1
       const label = segment.charAt(0).toUpperCase() + segment.slice(1)
+      // 카테고리 경로(/time, /json 등)는 별도 페이지가 없으므로 링크로 만들지 않는다
+      const isLink = !isLast && index > 0
 
-      breadcrumbs.push({ label, href, isLast })
+      breadcrumbs.push({ label, href, isLast, isLink })
     })
 
     return breadcrumbs
@@ -65,10 +68,12 @@ export function Header() {
                   <BreadcrumbItem className="flex items-center">
                     {crumb.isLast ? (
                       <BreadcrumbPage>{crumb.label}</BreadcrumbPage>
-                    ) : (
-                      <BreadcrumbLink href={crumb.href}>
-                        {crumb.label}
+                    ) : crumb.isLink ? (
+                      <BreadcrumbLink asChild>
+                        <Link href={crumb.href}>{crumb.label}</Link>
                       </BreadcrumbLink>
+                    ) : (
+                      <span>{crumb.label}</span>
                     )}
                   </BreadcrumbItem>
                 </Fragment>

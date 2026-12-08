@@ -1,7 +1,8 @@
 "use client"
 
 import { useState } from "react"
-import { Clock, Braces, ChevronRight, Wrench, Type, Dices, Cpu, Users } from "lucide-react"
+import Link from "next/link"
+import { Clock, Braces, ChevronRight, Wrench, Type, Dices, Cpu, Users, type LucideIcon } from "lucide-react"
 import {
   Sidebar,
   SidebarContent,
@@ -25,13 +26,11 @@ import {
 
 type MenuItem = {
   title: string
-  icon: any
-  url?: string
-  items?: {
-    title: string
-    url: string
-  }[]
-}
+  icon: LucideIcon
+} & (
+  | { url: string; items?: never }
+  | { items: { title: string; url: string }[]; url?: never }
+)
 
 const items: MenuItem[] = [
   {
@@ -169,12 +168,12 @@ export function AppSidebar() {
   return (
     <Sidebar>
       <SidebarHeader>
-        <a href="/" className="flex items-center space-x-2 px-2 py-2 hover:bg-accent rounded-lg transition-colors">
+        <Link href="/" className="flex items-center space-x-2 px-2 py-2 hover:bg-accent rounded-lg transition-colors">
           <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-border bg-background">
             <Wrench className="h-4 w-4 text-foreground" />
           </div>
           <span className="font-semibold">Tool</span>
-        </a>
+        </Link>
       </SidebarHeader>
 
       <SidebarContent>
@@ -203,9 +202,9 @@ export function AppSidebar() {
                           {item.items.map((subItem) => (
                             <SidebarMenuSubItem key={subItem.title}>
                               <SidebarMenuSubButton asChild>
-                                <a href={subItem.url}>
+                                <Link href={subItem.url}>
                                   <span>{subItem.title}</span>
-                                </a>
+                                </Link>
                               </SidebarMenuSubButton>
                             </SidebarMenuSubItem>
                           ))}
@@ -214,10 +213,10 @@ export function AppSidebar() {
                     </Collapsible>
                   ) : (
                     <SidebarMenuButton asChild>
-                      <a href={item.url}>
+                      <Link href={item.url}>
                         <item.icon className="h-4 w-4" />
                         <span>{item.title}</span>
-                      </a>
+                      </Link>
                     </SidebarMenuButton>
                   )}
                 </SidebarMenuItem>
