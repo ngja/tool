@@ -55,6 +55,7 @@ SUPABASE_DB_PASSWORD=...
    ```
 3. 대시보드 **Authentication → Sign In / Providers** 에서 **Anonymous sign-ins** 를 켭니다.
 4. **Authentication → Rate Limits** 에서 익명 로그인 한도를 시간당 500 으로 올립니다. (한 행사장 와이파이처럼 같은 IP에서 많은 사람이 들어오는 경우 대비)
+5. **Realtime → Settings** 에서 **Allow public access** 를 끕니다. 부저는 비공개 채널(`room:<CODE>`)만 쓰므로, 공개 채널로 같은 토픽에 들어오는 경로를 막아 둡니다.
 
 ### 테스트
 
