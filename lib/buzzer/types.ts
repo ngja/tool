@@ -69,7 +69,14 @@ export type BuzzResult =
   | { ok: false; reason: "not_open" | "already_buzzed" | "not_current_round" }
   | { ok: false; reason: "penalty"; penalty_remaining_ms: number }
 
-export type RoomEventKind = "round_opened" | "round_closed" | "round_next" | "judged" | "settings" | "kicked"
+export type RoomEventKind =
+  | "round_opened"
+  | "round_closed"
+  | "round_next"
+  | "judged"
+  | "settings"
+  | "kicked"
+  | "participant_updated"
 
 /** room:{CODE} 채널 신호. resync 는 재연결·화면 복귀 시 클라이언트가 만드는 합성 이벤트 */
 export type RoomEvent =

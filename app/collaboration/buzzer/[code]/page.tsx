@@ -28,13 +28,14 @@ const BUTTON_STYLE: Record<ButtonState, string> = {
 
 function buttonState(view: MyView, penaltySeconds: number): ButtonState {
   const mine = view.my_buzz
+  if (mine?.result === "correct") return "correct"
+  // 결과 비공개(send_results=false)여도 패널티 남은 시간은 항상 오므로 먼저 보여준다
+  if (penaltySeconds > 0) return "penalty"
   if (mine) {
-    if (mine.result === "correct") return "correct"
-    if (mine.result === "wrong") return penaltySeconds > 0 ? "penalty" : "wrong"
+    if (mine.result === "wrong") return "wrong"
     if (view.is_my_turn) return "my_turn"
     return "pressed"
   }
-  if (penaltySeconds > 0) return "penalty"
   if (view.round.status === "open") return "open"
   if (view.round.status === "locked") return "locked"
   return "closed"

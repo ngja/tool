@@ -71,6 +71,15 @@ describe("Realtime 신호", () => {
     expect(status === "CHANNEL_ERROR" || events.length === 0).toBe(true)
   })
 
+  test("패널티 해제와 점수 조정은 participant_updated 신호를 보낸다", async () => {
+    const f = await setupRoom(1)
+    const { events } = await listen(f.players[0].client, f.code)
+    await rpc(f.host, "clear_penalty", { p_participant_id: f.players[0].participantId })
+    await rpc(f.host, "adjust_score", { p_participant_id: f.players[0].participantId, p_delta: 1 })
+    await waitFor(() => events.length >= 2)
+    expect(events.map((e) => e.kind)).toEqual(["participant_updated", "participant_updated"])
+  })
+
   test("정답 판정은 judged 1건만 보낸다(round_closed 가 따로 오지 않음)", async () => {
     const f = await setupRoom(1)
     const { events } = await listen(f.display, f.code)
