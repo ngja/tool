@@ -11,19 +11,20 @@ This is a Next.js 16 application using React 19.3 and TypeScript, using Turbopac
 - `npm run dev` - Start development server with Turbopack optimization (runs on port 3001)
 - `npm run build` - Build production bundle with Turbopack
 - `npm start` - Start production server
+- `npm run lint` - Run ESLint (flat config in `eslint.config.mjs`, `eslint-config-next`). Legacy issues are downgraded to warnings; new code should not add errors
 
 ## Architecture
 
 ### Project Structure
 - **App Router**: Uses Next.js App Router with `app/` directory structure
 - **Layout**: Root layout with Geist fonts, dark mode support, and sidebar navigation
-- **Tool Pages**: Individual pages for each utility tool under `/time/`, `/json/`, `/string/`, `/random/`, `/computer/` routes
+- **Tool Pages**: Individual pages for each utility tool under `/time/`, `/json/`, `/string/`, `/random/`, `/computer/`, `/collaboration/` routes
 - **Components**: Modular UI components with shadcn/ui system
 - **Utilities**: Central utility functions in `lib/utils.ts`
 - **Dashboard**: Main landing page (`/`) with tool overview and quick navigation
 
 ### Application Features
-The application provides developer utility tools across 5 main categories:
+The application provides developer utility tools across 6 main categories:
 
 #### Time Tools
 1. **Timer** (`/time/timer`): Countdown timer with notifications, preset times, and visual feedback
@@ -53,6 +54,9 @@ The application provides developer utility tools across 5 main categories:
 17. **Base Converter** (`/computer/base-converter`): Convert numbers between different bases (binary, decimal, hex, etc.)
 18. **CIDR** (`/computer/cidr`): CIDR notation calculator for network subnetting
 
+#### Collaboration Tools
+19. **Planning Poker** (`/collaboration/planning-poker`): Real-time planning poker rooms (`/collaboration/planning-poker/[roomId]`) built on Liveblocks
+
 ### Styling System
 - **Tailwind CSS v4**: Uses new CSS-first approach with `@import "tailwindcss"`
 - **Design Tokens**: Comprehensive CSS variables for light/dark theming with OKLCH color space
@@ -71,11 +75,12 @@ The application provides developer utility tools across 5 main categories:
 - **Date/Time**: date-fns and date-fns-tz for time manipulation and timezone handling
 - **Styling**: Tailwind CSS v4, clsx, tailwind-merge for conditional styling
 - **Theme**: next-themes for dark/light mode switching
+- **Realtime**: Liveblocks (`@liveblocks/client`, `@liveblocks/react`) for Planning Poker; room types and hooks in `liveblocks.config.ts`, requires `NEXT_PUBLIC_LIVEBLOCKS_PUBLIC_KEY` in `.env.local`
 
 ### TypeScript Configuration
 - Strict mode enabled with path aliases (`@/*` maps to root directory)
 - Next.js plugin configured for optimal development experience
-- Target ES2017 with modern module resolution
+- Target ES2020 with modern module resolution
 
 ### Path Aliases
 As defined in `components.json`:

@@ -89,7 +89,7 @@ export default function CaseConverterPage() {
     const words: string[] = []
 
     // Replace common delimiters with spaces
-    let processed = text
+    const processed = text
       .replace(/[-_]/g, ' ') // Replace hyphens and underscores with spaces
       .replace(/([a-z])([A-Z])/g, '$1 $2') // Insert space before capital letters in camelCase
       .replace(/([A-Z])([A-Z][a-z])/g, '$1 $2') // Handle consecutive capitals

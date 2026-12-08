@@ -4,11 +4,12 @@
 
 ## 기술 스택
 
-- **Framework**: Next.js 15.5.4 with App Router
-- **UI**: React 19, Tailwind CSS v4, shadcn/ui
+- **Framework**: Next.js 16 with App Router
+- **UI**: React 19.3, Tailwind CSS v4, shadcn/ui
 - **Language**: TypeScript
 - **Build Tool**: Turbopack
 - **Styling**: Dark/Light 모드 지원
+- **Realtime**: Liveblocks (Planning Poker)
 
 ## 시작하기
 
@@ -25,6 +26,14 @@ npm run dev
 ```
 
 개발 서버는 [http://localhost:3001](http://localhost:3001)에서 실행됩니다.
+
+### 환경 변수
+
+Planning Poker는 [Liveblocks](https://liveblocks.io) 공개 키가 필요합니다. `.env.local`에 설정합니다.
+
+```bash
+NEXT_PUBLIC_LIVEBLOCKS_PUBLIC_KEY=pk_...
+```
 
 ### 프로덕션 빌드
 
@@ -50,6 +59,11 @@ npm start
 - Unix Timestamp, ISO 8601 등 지원
 - 실시간 변환
 
+#### Cron
+- Cron 표현식 생성기
+- 빠른 설정 프리셋 (매분, 매시간, 매일 자정, 평일 오전 9시 등)
+- 분/시/일/월/요일 상세 설정
+
 ### 📝 JSON Tools
 
 #### JSON Formatter
@@ -59,7 +73,13 @@ npm start
 - 복사 기능
 - 한국어 인터페이스
 
+#### JSON Converter
+- XML, CSV, YAML, Java `toString()` 출력을 JSON으로 변환
+
 ### 🔤 String Tools
+
+#### Case
+- camelCase, PascalCase, kebab-case, snake_case, flatcase 등 케이스 변환
 
 #### Newline
 - 텍스트 줄바꿈 처리
@@ -105,6 +125,11 @@ npm start
 - 중복 자동 제거 및 정렬
 - 각 결과 개별 복사 기능
 
+#### Unique
+- 구분자 기준 중복 제거
+- 요소별 등장 횟수 카운트 (진행 막대 시각화)
+- 통계 카드 표시
+
 ### 🎲 Random Tools
 
 #### Roulette
@@ -119,31 +144,70 @@ npm start
 - 여러 세트 한번에 생성
 - 번호 정렬 옵션
 
+### 💻 Computer Tools
+
+#### Sort
+- 문자열/숫자/길이 기준 정렬, 오름차순/내림차순
+- 입력/출력 구분자 지정
+
+#### Encoding
+- Base64, URL, Hex 인코딩/디코딩
+
+#### Base Converter
+- 2진법, 8진법, 10진법, 16진법 상호 변환
+- 변환 과정 표시
+
+#### CIDR
+- CIDR 표기법 기반 서브넷 계산
+- 네트워크/브로드캐스트 주소, 서브넷·와일드카드 마스크, 호스트 범위, 사용 가능한 IP 개수
+- 자주 쓰는 프리픽스 빠른 선택
+
+### 👥 Collaboration Tools
+
+#### Planning Poker
+- Liveblocks 기반 실시간 플래닝 포커 방 (방 코드/URL로 참여)
+- 카드 선택 후 동시 공개, 평균값 계산
+- 미투표 참여자 재촉(Nudge), 전원 일치 시 축하 효과
+
 ## 프로젝트 구조
 
 ```
 tool/
 ├── app/                      # Next.js App Router
+│   ├── page.tsx             # 대시보드
 │   ├── time/                # 시간 관련 도구
 │   │   ├── timer/
-│   │   └── converter/
+│   │   ├── converter/
+│   │   └── cron/
 │   ├── json/                # JSON 도구
-│   │   └── formatter/
+│   │   ├── formatter/
+│   │   └── converter/
 │   ├── string/              # 문자열 도구
+│   │   ├── case/
 │   │   ├── newline/
 │   │   ├── regex/
 │   │   ├── manipulator/
 │   │   ├── extractor/
+│   │   ├── unique/
 │   │   └── set-operations/
-│   └── random/              # 랜덤 도구
-│       ├── roulette/
-│       └── lotto/
+│   ├── random/              # 랜덤 도구
+│   │   ├── roulette/
+│   │   └── lotto/
+│   ├── computer/            # 컴퓨터 도구
+│   │   ├── sort/
+│   │   ├── encoding/
+│   │   ├── base-converter/
+│   │   └── cidr/
+│   └── collaboration/       # 협업 도구
+│       └── planning-poker/
 ├── components/              # React 컴포넌트
 │   ├── ui/                 # shadcn/ui 컴포넌트
 │   ├── app-sidebar.tsx     # 사이드바 네비게이션
-│   └── header.tsx          # 헤더 (breadcrumb, 테마 토글)
-└── lib/                    # 유틸리티 함수
-    └── utils.ts           # cn() 함수 등
+│   ├── header.tsx          # 헤더 (breadcrumb, 테마 토글)
+│   └── search-dialog.tsx   # 도구 검색 (Ctrl/⌘+K)
+├── lib/                    # 유틸리티 함수
+│   └── utils.ts           # cn() 함수 등
+└── liveblocks.config.ts    # Liveblocks 클라이언트/타입 설정
 ```
 
 ## UI/UX 특징
@@ -163,6 +227,13 @@ tool/
 1. `app/` 디렉토리 내 카테고리 폴더에 새 경로 생성
 2. `page.tsx` 파일 작성
 3. `components/app-sidebar.tsx`에 메뉴 항목 추가
+4. `app/page.tsx` 대시보드와 `components/search-dialog.tsx` 도구 검색에 항목 추가
+
+### 린트
+
+```bash
+npm run lint
+```
 
 ### shadcn/ui 컴포넌트 추가
 

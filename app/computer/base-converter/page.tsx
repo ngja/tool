@@ -72,7 +72,7 @@ export default function BaseConverterPage() {
     const trimmedValue = value.trim()
 
     // Check if all characters are valid for the selected base
-    for (let char of trimmedValue) {
+    for (const char of trimmedValue) {
       if (!validChars.includes(char)) {
         return false
       }

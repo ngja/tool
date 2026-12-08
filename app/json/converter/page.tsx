@@ -321,7 +321,7 @@ export default function JsonConverterPage() {
       if (equalIndex === -1) return
 
       const key = pair.substring(0, equalIndex).trim()
-      let value = pair.substring(equalIndex + 1).trim()
+      const value = pair.substring(equalIndex + 1).trim()
 
       // Parse the value
       obj[key] = parseJavaValue(value)

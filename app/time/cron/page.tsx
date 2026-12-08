@@ -394,7 +394,7 @@ export default function CronPage() {
     let dom = dayOfMonth
     let mon = month
     let dow = dayOfWeek
-    let y = year
+    const y = year
 
     // Minute
     if (minuteMode === 'every') {
