@@ -2,7 +2,7 @@
 
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Separator } from "@/components/ui/separator"
-import { Clock, Braces, Type, Dices, Cpu, ChevronRight } from "lucide-react"
+import { Clock, Braces, Type, Dices, Cpu, Users, ChevronRight } from "lucide-react"
 import Link from "next/link"
 
 type Tool = {
@@ -147,6 +147,19 @@ const categories: Category[] = [
         title: "CIDR",
         description: "CIDR 계산기",
         url: "/computer/cidr",
+      },
+    ],
+  },
+  {
+    title: "Collaboration",
+    description: "협업 도구",
+    icon: Users,
+    color: "text-teal-600 dark:text-teal-400",
+    tools: [
+      {
+        title: "Planning Poker",
+        description: "협업을 위한 플래닝 포커",
+        url: "/collaboration/planning-poker",
       },
     ],
   },

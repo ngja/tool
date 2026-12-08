@@ -10,7 +10,7 @@ import {
   CommandItem,
   CommandList,
 } from "@/components/ui/command"
-import { Clock, Braces, Type, Dices, Cpu, Home } from "lucide-react"
+import { Clock, Braces, Type, Dices, Cpu, Users, Home } from "lucide-react"
 
 type SearchContextType = {
   open: boolean
@@ -52,6 +52,7 @@ const tools: Tool[] = [
   { title: "Manipulator", description: "문자열 조작 도구", url: "/string/manipulator", category: "String", icon: Type },
   { title: "Extractor", description: "문자열 추출 도구", url: "/string/extractor", category: "String", icon: Type },
   { title: "Set Operations", description: "집합 연산", url: "/string/set-operations", category: "String", icon: Type },
+  { title: "Unique", description: "중복 제거 및 요소별 카운트", url: "/string/unique", category: "String", icon: Type },
 
   // Random
   { title: "Roulette", description: "룰렛 랜덤 선택", url: "/random/roulette", category: "Random", icon: Dices },
@@ -64,7 +65,7 @@ const tools: Tool[] = [
   { title: "CIDR", description: "CIDR 계산기", url: "/computer/cidr", category: "Computer", icon: Cpu },
 
   // Collaboration
-  { title: "Planning Poker", description: "협업을 위한 플래닝 포커", url: "/collaboration/planning-poker", category: "Collaboration", icon: Cpu },
+  { title: "Planning Poker", description: "협업을 위한 플래닝 포커", url: "/collaboration/planning-poker", category: "Collaboration", icon: Users },
 ]
 
 export function SearchProvider({ children }: { children: React.ReactNode }) {
