@@ -57,6 +57,7 @@ const tools: Tool[] = [
   // Random
   { title: "Roulette", description: "룰렛 랜덤 선택", url: "/random/roulette", category: "Random", icon: Dices },
   { title: "Lotto", description: "로또 번호 생성", url: "/random/lotto", category: "Random", icon: Dices },
+  { title: "Marble Race", description: "구슬 레이스 추첨", url: "/random/marble", category: "Random", icon: Dices },
 
   // Computer
   { title: "Sort", description: "정렬 알고리즘", url: "/computer/sort", category: "Computer", icon: Cpu },

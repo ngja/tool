@@ -50,16 +50,17 @@ The application provides developer utility tools across 6 main categories:
 #### Random Tools
 13. **Roulette** (`/random/roulette`): Random selection tool with customizable options
 14. **Lotto** (`/random/lotto`): Generate random lottery numbers
+15. **Marble Race** (`/random/marble`): Physics marble race draw on a `<canvas>`. Starts empty: the user adds participants, course sections (in order, duplicates allowed, each with its own seed so shuffling only reorders), finish-chute obstacles, and the shape of the last stretch before the finish line (`ChuteKind`: straight/taper/zigzag/fork). Map generator, engine and camera are pure modules in `lib/marble/` (unit-tested); winner is the first or last marble through the narrow finish chute, with a slow-motion close-up just before it. After a race, closing the result returns to setup (no auto-restart). Board themes live in `lib/marble/themes.ts`; "크게 보기" turns the same board wrapper into a full-screen view (the canvas is never remounted; its resolution follows its on-screen size)
 
 #### Computer Tools
-15. **Sort** (`/computer/sort`): Sort algorithms visualizer and tool
-16. **Encoding** (`/computer/encoding`): Encode/decode text in various formats (Base64, URL, etc.)
-17. **Base Converter** (`/computer/base-converter`): Convert numbers between different bases (binary, decimal, hex, etc.)
-18. **CIDR** (`/computer/cidr`): CIDR notation calculator for network subnetting
+16. **Sort** (`/computer/sort`): Sort algorithms visualizer and tool
+17. **Encoding** (`/computer/encoding`): Encode/decode text in various formats (Base64, URL, etc.)
+18. **Base Converter** (`/computer/base-converter`): Convert numbers between different bases (binary, decimal, hex, etc.)
+19. **CIDR** (`/computer/cidr`): CIDR notation calculator for network subnetting
 
 #### Collaboration Tools
-19. **Planning Poker** (`/collaboration/planning-poker`): Real-time planning poker rooms (`/collaboration/planning-poker/[roomId]`) built on Liveblocks
-20. **Buzzer** (`/collaboration/buzzer`): Real-time quiz buzzer on Supabase. Participant `/collaboration/buzzer/[code]`, host `[code]/host`, big-screen display `[code]/display`. Ordering uses server time; all writes go through security-definer RPCs (tables have RLS with no policies); participants get state signals over a private Realtime Broadcast channel `room:{CODE}` and read their own view via `get_my_view`; host/display poll `get_room_view` with a version shortcut
+20. **Planning Poker** (`/collaboration/planning-poker`): Real-time planning poker rooms (`/collaboration/planning-poker/[roomId]`) built on Liveblocks
+21. **Buzzer** (`/collaboration/buzzer`): Real-time quiz buzzer on Supabase. Participant `/collaboration/buzzer/[code]`, host `[code]/host`, big-screen display `[code]/display`. Ordering uses server time; all writes go through security-definer RPCs (tables have RLS with no policies); participants get state signals over a private Realtime Broadcast channel `room:{CODE}` and read their own view via `get_my_view`; host/display poll `get_room_view` with a version shortcut
 
 ### Styling System
 - **Tailwind CSS v4**: Uses new CSS-first approach with `@import "tailwindcss"`

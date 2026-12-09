@@ -120,6 +120,11 @@ const categories: Category[] = [
         description: "로또 번호 생성",
         url: "/random/lotto",
       },
+      {
+        title: "Marble Race",
+        description: "구슬 레이스 추첨",
+        url: "/random/marble",
+      },
     ],
   },
   {

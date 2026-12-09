@@ -111,6 +111,10 @@ const items: MenuItem[] = [
         title: "Lotto",
         url: "/random/lotto",
       },
+      {
+        title: "Marble Race",
+        url: "/random/marble",
+      },
     ],
   },
   {
