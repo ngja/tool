@@ -2,7 +2,7 @@
 
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Separator } from "@/components/ui/separator"
-import { Clock, Braces, Type, Dices, Cpu, Users, ChevronRight } from "lucide-react"
+import { Clock, Braces, Type, Dices, Cpu, Users, Puzzle, ChevronRight } from "lucide-react"
 import Link from "next/link"
 
 type Tool = {
@@ -173,6 +173,19 @@ const categories: Category[] = [
       },
     ],
   },
+  {
+    title: "Board Game",
+    description: "보드게임 도구",
+    icon: Puzzle,
+    color: "text-amber-600 dark:text-amber-400",
+    tools: [
+      {
+        title: "Scoreboard",
+        description: "범용 보드게임 점수판",
+        url: "/boardgame/scoreboard",
+      },
+    ],
+  },
 ]
 
 export default function Home() {
@@ -234,7 +247,7 @@ export default function Home() {
           <Card key={category.title} className="overflow-hidden">
             <CardHeader className="pb-4">
               <div className="flex items-center gap-3">
-                <div className={`p-2.5 rounded-xl ${category.color} bg-opacity-10 dark:bg-opacity-20`} style={{ backgroundColor: `${category.color.includes('blue') ? '#3b82f620' : category.color.includes('green') ? '#22c55e20' : category.color.includes('purple') ? '#a855f720' : category.color.includes('orange') ? '#f9731620' : '#ef444420'}` }}>
+                <div className={`p-2.5 rounded-xl ${category.color} bg-opacity-10 dark:bg-opacity-20`} style={{ backgroundColor: `${category.color.includes('blue') ? '#3b82f620' : category.color.includes('green') ? '#22c55e20' : category.color.includes('purple') ? '#a855f720' : category.color.includes('orange') ? '#f9731620' : category.color.includes('amber') ? '#f59e0b20' : '#ef444420'}` }}>
                   <category.icon className={`h-6 w-6 ${category.color}`} />
                 </div>
                 <div>

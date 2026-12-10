@@ -21,13 +21,13 @@ This is a Next.js 16 application using React 19.3 and TypeScript, using Turbopac
 ### Project Structure
 - **App Router**: Uses Next.js App Router with `app/` directory structure
 - **Layout**: Root layout with Geist fonts, dark mode support, and sidebar navigation
-- **Tool Pages**: Individual pages for each utility tool under `/time/`, `/json/`, `/string/`, `/random/`, `/computer/`, `/collaboration/` routes
+- **Tool Pages**: Individual pages for each utility tool under `/time/`, `/json/`, `/string/`, `/random/`, `/computer/`, `/collaboration/`, `/boardgame/` routes
 - **Components**: Modular UI components with shadcn/ui system
 - **Utilities**: Central utility functions in `lib/utils.ts`
 - **Dashboard**: Main landing page (`/`) with tool overview and quick navigation
 
 ### Application Features
-The application provides developer utility tools across 6 main categories:
+The application provides developer utility tools across 7 main categories:
 
 #### Time Tools
 1. **Timer** (`/time/timer`): Countdown timer with notifications, preset times, and visual feedback
@@ -61,6 +61,9 @@ The application provides developer utility tools across 6 main categories:
 #### Collaboration Tools
 20. **Planning Poker** (`/collaboration/planning-poker`): Real-time planning poker rooms (`/collaboration/planning-poker/[roomId]`) built on Liveblocks
 21. **Buzzer** (`/collaboration/buzzer`): Real-time quiz buzzer on Supabase. Participant `/collaboration/buzzer/[code]`, host `[code]/host`, big-screen display `[code]/display`. Ordering uses server time; all writes go through security-definer RPCs (tables have RLS with no policies); participants get state signals over a private Realtime Broadcast channel `room:{CODE}` and read their own view via `get_my_view`; host/display poll `get_room_view` with a version shortcut
+
+#### Board Game Tools
+22. **Scoreboard** (`/boardgame/scoreboard`): Generic board game score sheet. Columns are players, rows are scoring items (both addable/renamable/removable, min 1), bottom row shows per-player totals and ranks (ties share a rank; high or low score wins). "합계 가리기" hides totals until "결과 공개". State (raw cell strings, so partial input like `-` survives) and pure logic live in `lib/boardgame/scoreboard.ts` (unit-tested); saved to localStorage key `boardgame-scoreboard`, loaded after mount
 
 ### Styling System
 - **Tailwind CSS v4**: Uses new CSS-first approach with `@import "tailwindcss"`
