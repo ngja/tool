@@ -8,14 +8,40 @@ import { Separator } from "@/components/ui/separator"
 import { Progress } from "@/components/ui/progress"
 import { Timer, Play, Pause, RotateCcw, Plus, Minus } from "lucide-react"
 
+// 완료 알림. Android Chrome 처럼 Notification 생성자를 막는 브라우저에서는 조용히 넘어간다
+function notifyFinished() {
+  if (!("Notification" in window) || Notification.permission !== "granted") return
+  try {
+    new Notification("타이머 완료!", { body: "설정한 시간이 종료되었습니다.", icon: "/favicon.ico" })
+  } catch {
+    // 알림을 띄울 수 없는 환경
+  }
+}
+
+// 권한 요청은 사용자 동작(시작 버튼) 안에서 해야 Safari 등에서 무시되지 않는다
+function requestNotificationPermission() {
+  if (!("Notification" in window) || Notification.permission !== "default") return
+  try {
+    void Promise.resolve(Notification.requestPermission()).catch(() => {})
+  } catch {
+    // 권한 요청을 지원하지 않는 환경
+  }
+}
+
 export default function TimerPage() {
   const [minutes, setMinutes] = useState(5)
   const [seconds, setSeconds] = useState(0)
-  const [timeLeft, setTimeLeft] = useState(0)
+  // 남은 시간과 전체 시간(ms). 0 이면 시작 전이거나 끝난 상태
+  const [remainingMs, setRemainingMs] = useState(0)
+  const [initialMs, setInitialMs] = useState(0)
   const [isRunning, setIsRunning] = useState(false)
-  const [initialTime, setInitialTime] = useState(0)
   const [isShaking, setIsShaking] = useState(false)
-  const intervalRef = useRef<NodeJS.Timeout | null>(null)
+  // 실행 중 종료 시각. 매초 1씩 빼지 않고 종료 시각 기준으로 계산해야
+  // 백그라운드 탭에서 타이머가 느려지거나 오차가 쌓이지 않는다
+  const endAtRef = useRef<number | null>(null)
+  const shakeTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  const timeLeft = Math.ceil(remainingMs / 1000)
 
   const formatTime = (totalSeconds: number) => {
     const mins = Math.floor(totalSeconds / 60)
@@ -24,33 +50,50 @@ export default function TimerPage() {
   }
 
   const startTimer = () => {
-    if (timeLeft === 0) {
-      const total = minutes * 60 + seconds
-      setTimeLeft(total)
-      setInitialTime(total)
+    requestNotificationPermission()
+    let ms = remainingMs
+    if (ms === 0) {
+      ms = (minutes * 60 + seconds) * 1000
+      if (ms === 0) return
+      setInitialMs(ms)
+      setRemainingMs(ms)
     }
+    endAtRef.current = Date.now() + ms
     setIsRunning(true)
   }
 
   const pauseTimer = () => {
+    if (endAtRef.current !== null) {
+      setRemainingMs(Math.max(0, endAtRef.current - Date.now()))
+      endAtRef.current = null
+    }
     setIsRunning(false)
   }
 
-  const resetTimer = () => {
-    setIsRunning(false)
-    setTimeLeft(0)
-    setInitialTime(0)
+  const stopShaking = () => {
+    if (shakeTimeoutRef.current) {
+      clearTimeout(shakeTimeoutRef.current)
+      shakeTimeoutRef.current = null
+    }
     setIsShaking(false)
   }
 
+  const resetTimer = () => {
+    endAtRef.current = null
+    setIsRunning(false)
+    setRemainingMs(0)
+    setInitialMs(0)
+    stopShaking()
+  }
+
   const adjustMinutes = (change: number) => {
-    if (!isRunning && timeLeft === 0) {
+    if (!isRunning && remainingMs === 0) {
       setMinutes(Math.max(0, Math.min(99, minutes + change)))
     }
   }
 
   const adjustSeconds = (change: number) => {
-    if (!isRunning && timeLeft === 0) {
+    if (!isRunning && remainingMs === 0) {
       const newSeconds = seconds + change
       if (newSeconds >= 60) {
         setMinutes(Math.min(99, minutes + 1))
@@ -69,51 +112,36 @@ export default function TimerPage() {
   }
 
   useEffect(() => {
-    if (isRunning && timeLeft > 0) {
-      intervalRef.current = setInterval(() => {
-        setTimeLeft(prev => {
-          if (prev <= 1) {
-            setIsRunning(false)
-            setIsShaking(true)
-            // Timer finished - add notification and stop shaking after animation
-            if ('Notification' in window && Notification.permission === 'granted') {
-              new Notification('타이머 완료!', {
-                body: '설정한 시간이 종료되었습니다.',
-                icon: '/favicon.ico'
-              })
-            }
-            // Stop shaking after 2 seconds
-            setTimeout(() => {
-              setIsShaking(false)
-            }, 2000)
-            return 0
-          }
-          return prev - 1
-        })
-      }, 1000)
-    } else {
-      if (intervalRef.current) {
-        clearInterval(intervalRef.current)
-        intervalRef.current = null
-      }
+    if (!isRunning) return
+
+    const tick = () => {
+      const endAt = endAtRef.current
+      if (endAt === null) return
+      const left = Math.max(0, endAt - Date.now())
+      setRemainingMs(left)
+      if (left > 0) return
+
+      // 완료 처리는 한 번만. 상태 갱신 함수 밖에서 해야 StrictMode 에서 알림이 두 번 뜨지 않는다
+      endAtRef.current = null
+      setIsRunning(false)
+      setIsShaking(true)
+      notifyFinished()
+      shakeTimeoutRef.current = setTimeout(() => {
+        shakeTimeoutRef.current = null
+        setIsShaking(false)
+      }, 2000)
     }
 
-    return () => {
-      if (intervalRef.current) {
-        clearInterval(intervalRef.current)
-      }
-    }
-  }, [isRunning, timeLeft])
+    const id = setInterval(tick, 200)
+    return () => clearInterval(id)
+  }, [isRunning])
 
-  // Request notification permission on component mount
-  useEffect(() => {
-    if ('Notification' in window && Notification.permission === 'default') {
-      Notification.requestPermission()
-    }
+  useEffect(() => () => {
+    if (shakeTimeoutRef.current) clearTimeout(shakeTimeoutRef.current)
   }, [])
 
-  const progress = initialTime > 0 ? ((initialTime - timeLeft) / initialTime) * 100 : 0
-  const isTimerSet = timeLeft > 0 || (minutes > 0 || seconds > 0)
+  const progress = initialMs > 0 ? ((initialMs - remainingMs) / initialMs) * 100 : 0
+  const isTimerSet = remainingMs > 0 || (minutes > 0 || seconds > 0)
 
   return (
     <div className="space-y-6">
@@ -149,7 +177,7 @@ export default function TimerPage() {
 
               {/* Progress bar area - always reserve space */}
               <div className="space-y-3 max-w-md mx-auto h-12 flex flex-col justify-center">
-                {initialTime > 0 ? (
+                {initialMs > 0 ? (
                   <>
                     <Progress value={progress} className="h-3" />
                     <p className="text-sm text-muted-foreground">
@@ -308,7 +336,7 @@ export default function TimerPage() {
         )}
 
         {/* Timer Status */}
-        {timeLeft === 0 && initialTime > 0 && (
+        {remainingMs === 0 && initialMs > 0 && (
           <Card className="border-green-500 bg-green-50 dark:bg-green-950">
             <CardContent className="p-4 text-center">
               <p className="text-green-700 dark:text-green-300 font-medium">

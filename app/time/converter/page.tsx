@@ -1,8 +1,9 @@
 "use client"
 
 import {useEffect, useState} from "react"
-import {fromUnixTime, getUnixTime, isValid, parseISO} from "date-fns"
-import {formatInTimeZone, toZonedTime, fromZonedTime} from "date-fns-tz"
+import {getUnixTime} from "date-fns"
+import {formatInTimeZone} from "date-fns-tz"
+import {detectTimeFormat} from "@/lib/time/converter"
 import {Card, CardContent, CardHeader, CardTitle} from "@/components/ui/card"
 import {Input} from "@/components/ui/input"
 import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue} from "@/components/ui/select"
@@ -52,54 +53,8 @@ export default function ConverterPage() {
       { type: "HH:mm:ss", value: formatInTimeZone(date, selectedTimezone, "HH:mm:ss"), isTimezoneAffected: true },
       { type: "Korean Format", value: formatInTimeZone(date, selectedTimezone, "yyyy년 MM월 dd일 HH시 mm분 ss초"), isTimezoneAffected: true },
       { type: "US Format", value: formatInTimeZone(date, selectedTimezone, "MM/dd/yyyy hh:mm:ss a"), isTimezoneAffected: true },
-      { type: "Locale String", value: toZonedTime(date, selectedTimezone).toLocaleString(), isTimezoneAffected: true }
+      { type: "Locale String", value: date.toLocaleString(undefined, { timeZone: selectedTimezone }), isTimezoneAffected: true }
     ]
-  }
-
-  const detectTimeFormat = (input: string): { type: string; date: Date | null } => {
-    const trimmed = input.trim()
-
-    // Unix timestamp (10 digits for seconds, 13 digits for milliseconds)
-    if (/^\d{10}$/.test(trimmed)) {
-      const date = fromUnixTime(parseInt(trimmed))
-      return { type: "Unix Timestamp (seconds)", date }
-    }
-
-    if (/^\d{13}$/.test(trimmed)) {
-      const date = new Date(parseInt(trimmed))
-      return { type: "Unix Timestamp (milliseconds)", date }
-    }
-
-    // ISO 8601 format: YYYY-MM-DD HH:mm:ss
-    if (/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(trimmed)) {
-      try {
-        // Parse the date string as if it's in the input timezone
-        const localDate = parseISO(trimmed.replace(' ', 'T'))
-        if (isValid(localDate)) {
-          // Convert from input timezone to UTC
-          const utcDate = fromZonedTime(localDate, inputTimezone)
-          return { type: `YYYY-MM-DD HH:mm:ss (${TIMEZONES.find(tz => tz.value === inputTimezone)?.label || inputTimezone})`, date: utcDate }
-        }
-      } catch {}
-    }
-
-    // ISO 8601 format with T: YYYY-MM-DDTHH:mm:ss
-    if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/.test(trimmed)) {
-      try {
-        const date = parseISO(trimmed)
-        if (isValid(date)) {
-          return { type: "ISO 8601", date }
-        }
-      } catch {}
-    }
-
-    // Try to parse as general date
-    const date = new Date(trimmed)
-    if (isValid(date) && !isNaN(date.getTime())) {
-      return { type: "General Date Format", date }
-    }
-
-    return { type: "Unknown", date: null }
   }
 
   const copyToClipboard = async (value: string) => {
@@ -129,7 +84,8 @@ export default function ConverterPage() {
       return
     }
 
-    const { type, date } = detectTimeFormat(input)
+    const inputLabel = TIMEZONES.find(tz => tz.value === inputTimezone)?.label || inputTimezone
+    const { type, date } = detectTimeFormat(input, inputTimezone, inputLabel)
     setDetectedFormat(type)
 
     if (!date) {
