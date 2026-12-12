@@ -27,21 +27,30 @@ export function RuleText({ segments, className }: { segments: Segment[]; classNa
   return (
     <span className={cn("leading-relaxed", className)}>
       {segments.map((s, i) =>
-        s.k ? (
-          <span
-            key={i}
-            aria-label={s.k === "next" ? "다음에 공개" : "비공개"}
-            className={cn(
-              "mx-0.5 inline-block min-w-10 rounded px-1 text-center align-baseline text-xs leading-5",
-              s.k === "next" ? "bg-amber-400/30 text-amber-700 ring-1 ring-amber-500/60 dark:text-amber-300" : "bg-muted text-muted-foreground",
-            )}
-          >
-            ?
-          </span>
-        ) : (
-          <span key={i}>{s.t}</span>
-        ),
+        s.k ? <LetterBoxes key={i} words={s.w ?? [1]} next={s.k === "next"} /> : <span key={i}>{s.t}</span>,
       )}
+    </span>
+  )
+}
+
+/** 가려진 칸: 글자 하나에 네모 한 칸, 낱말 사이는 띄운다. 다음에 열릴 칸은 주황색 */
+function LetterBoxes({ words, next }: { words: number[]; next: boolean }) {
+  const letters = words.reduce((a, b) => a + b, 0)
+  return (
+    <span role="img" aria-label={`${letters}글자 ${next ? "다음에 공개" : "비공개"}`} className="inline-flex items-center gap-[0.35em] align-[-0.15em]">
+      {words.map((n, w) => (
+        <span key={w} className="inline-flex gap-px">
+          {Array.from({ length: n }, (_, c) => (
+            <span
+              key={c}
+              className={cn(
+                "inline-block size-[1.05em] rounded-[3px] border",
+                next ? "border-amber-500 bg-amber-400/30" : "border-current opacity-40",
+              )}
+            />
+          ))}
+        </span>
+      ))}
     </span>
   )
 }

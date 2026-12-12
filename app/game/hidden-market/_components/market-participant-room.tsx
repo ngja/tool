@@ -433,7 +433,9 @@ function Trading({
           <Card>
             <CardContent className="space-y-2 pt-4">
               <p className="text-xs text-muted-foreground">
-                <span className="mr-1 inline-block rounded bg-amber-400/30 px-1 ring-1 ring-amber-500/60">?</span>는 다음에 공개될 부분이에요
+                빈칸은 네모 한 칸이 글자 하나예요. 글자 수로 맞혀 보세요.{" "}
+                <span className="mx-0.5 inline-block size-[1.05em] rounded-[3px] border border-amber-500 bg-amber-400/30 align-[-0.15em]" aria-hidden />
+                주황색 칸은 다음에 공개돼요.
               </p>
               {board.rule_texts && <RuleList companies={companies} texts={board.rule_texts} />}
             </CardContent>

@@ -257,7 +257,7 @@ describe("규칙 글", () => {
           expect(segs).toHaveLength(pieces.length)
           pieces.forEach((piece, k) => {
             if (piece.stage === undefined || piece.stage <= s) expect(segs[k]).toEqual({ t: piece.text })
-            else expect(segs[k]).toEqual({ t: "", k: piece.stage === s + 1 ? "next" : "hidden" })
+            else expect(segs[k]).toEqual({ t: "", k: piece.stage === s + 1 ? "next" : "hidden", w: piece.text.split(" ").map((x) => x.length) })
           })
         })
       }
@@ -280,14 +280,20 @@ describe("규칙 글", () => {
       for (const pieces of sources) expect(pieces.some((p) => (p.stage ?? 0) >= 1)).toBe(true)
       // 단계 1~4 마다 적어도 한 칸이 새로 열린다
       for (let s = 1; s <= 4; s++) expect(slots.some((p) => p.stage === s)).toBe(true)
-      const visible = slots.filter((p) => p.stage === 0).length / slots.length
-      expect(visible).toBeGreaterThanOrEqual(0.25)
-      expect(visible).toBeLessThanOrEqual(0.45)
+      // 틀마다 같은 낱말 칸은 처음엔 모두 빈칸, 첫 공개 때 열린다
+      for (const p of slots.filter((x) => x.word)) expect(p.stage).toBe(1)
+      // 정보가 있는 칸은 처음에 10~30% 만 보인다
+      const info = slots.filter((p) => !p.word && !p.final && p.link === undefined)
+      const visible = info.filter((p) => p.stage === 0).length / info.length
+      expect(visible).toBeGreaterThanOrEqual(0.1)
+      expect(visible).toBeLessThanOrEqual(0.3)
+      // 처음에는 칸 대부분이 빈칸
+      expect(slots.filter((p) => p.stage === 0).length / slots.length).toBeLessThanOrEqual(0.25)
     }
   })
 
   test("처음에 가려진 칸 중 정보가 있는 칸이 규칙마다 하나 이상이다", () => {
-    // 틀마다 늘 같은 낱말은 빈칸이 되지 않고, 서로 부호만 다른 두 값은 함께 열린다
+    // 틀마다 늘 같은 낱말은 첫 공개 때 열리고(그 낱말만 가려서는 안 됨), 서로 부호만 다른 두 값은 함께 열린다
     const CONSTANT = ["오른", "내린", "올랐으면", "늘어난", "시크릿이 걸려 있으면", "매수량", "매도량이 매수량보다 많으면"]
     const MIRRORS: Partial<Record<Rule["kind"], [number, number]>> = { follow: [4, 6], holdChange: [4, 6], holdRange: [5, 7] }
     for (let seed = 1; seed <= 300; seed++) {
@@ -297,7 +303,7 @@ describe("규칙 글", () => {
         for (let s = 0; s <= 4; s++) {
           const segs = m.ruleTexts[s][i]
           segs.forEach((seg, k) => {
-            if (CONSTANT.includes(full[k].t)) expect(seg.k).toBeUndefined()
+            if (CONSTANT.includes(full[k].t)) expect(!!seg.k).toBe(s === 0)
           })
           const pair = MIRRORS[rule.kind]
           if (pair) expect(!!segs[pair[0]].k).toBe(!!segs[pair[1]].k)
