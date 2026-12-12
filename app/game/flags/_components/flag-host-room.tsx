@@ -149,8 +149,15 @@ function FlagHostRoom({ code }: { code: string }) {
   const autoRevealedRef = useRef<string | null>(null)
   useEffect(() => {
     if (!current || !playing || !pickOpen || !(expired || allIn) || autoRevealedRef.current === current.id) return
-    autoRevealedRef.current = current.id
-    const id = setTimeout(() => void run(() => api.reveal(code)), allIn ? 800 : 0)
+    // 표시는 실제로 공개를 요청할 때 남긴다: 기다리는 0.8초 사이 화면이 바뀌어 예약이 취소돼도 다시 걸리게
+    const roundId = current.id
+    const id = setTimeout(
+      () => {
+        autoRevealedRef.current = roundId
+        void run(() => api.reveal(code))
+      },
+      allIn ? 800 : 0,
+    )
     return () => clearTimeout(id)
   }, [current, playing, pickOpen, expired, allIn, run, api, code])
 
@@ -285,7 +292,10 @@ function FlagHostRoom({ code }: { code: string }) {
               {current && <span>난이도 {config.label}</span>}
               {playing && pickOpen && (
                 <span>
-                  {view.submitted_count} / {view.round_participant_count}명 제출{seconds !== null && ` · ${seconds}초`}
+                  {/* 제출 인원은 아래 제출 현황에 있으니 크게 보기(패널이 안 보임)에서만 */}
+                  {focus && `${view.submitted_count} / ${view.round_participant_count}명 제출`}
+                  {focus && seconds !== null && " · "}
+                  {seconds !== null && `${seconds}초`}
                 </span>
               )}
               {focus && (
@@ -326,12 +336,7 @@ function FlagHostRoom({ code }: { code: string }) {
                   title={stageLabel(current)}
                   renderPick={() => (
                     <>
-                      <p className="text-white/70">
-                        각자 휴대폰에서 판에 섞인 앞서 나온 국기 {current.max_picks}개를 찾으세요 ·{" "}
-                        <span className="font-semibold text-white">
-                          {view.submitted_count} / {view.round_participant_count}명 제출
-                        </span>
-                      </p>
+                      <p className="text-white/70">각자 휴대폰에서 판에 섞인 앞서 나온 국기 {current.max_picks}개를 찾으세요</p>
                       {puzzle.grid && (
                         <FlagGrid grid={puzzle.grid} cols={config.cols} rows={config.rows}>
                           {(c) => <PickCell code={c} on={false} dim={false} />}
@@ -395,7 +400,7 @@ function FlagHostRoom({ code }: { code: string }) {
           {current && (
             <Card>
               <CardContent className="pt-6">
-                <SubmissionBoard participants={view.participants} revealed={current.revealed} result={flagSubmitResult} className="max-h-96" />
+                <SubmissionBoard participants={view.participants} revealed={current.revealed} closed={!!expired} result={flagSubmitResult} className="max-h-96" />
               </CardContent>
             </Card>
           )}
@@ -405,7 +410,7 @@ function FlagHostRoom({ code }: { code: string }) {
               <CardTitle>참가자</CardTitle>
               <CardDescription>
                 {!current
-                  ? "라운드를 시작하면 누가 골랐는지 여기에 보여요"
+                  ? "라운드를 시작하면 누가 골랐는지 위 제출 현황에 보여요"
                   : current.revealed
                     ? "이번 라운드에서 고른 국기와 점수"
                     : "고른 국기는 공개 뒤에 보여요"}

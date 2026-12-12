@@ -91,8 +91,8 @@ function PokerDisplayRoom({ code }: { code: string }) {
   const roundLabel = round ? `${round.number}번째 판` : ""
 
   return (
-    <div className="fixed inset-0 z-[60] flex flex-col gap-4 bg-[#0b1220] p-4 text-white lg:flex-row">
-      <div className="relative flex min-h-0 flex-1 flex-col items-center justify-center gap-4 overflow-hidden rounded-xl bg-[radial-gradient(ellipse_at_50%_35%,#1e293b_0%,#0b1220_70%)] p-4">
+    <div className="fixed inset-0 z-[60] flex flex-col gap-4 overflow-y-auto bg-[#0b1220] p-4 text-white lg:flex-row lg:overflow-hidden">
+      <div className="relative flex min-h-[70vh] flex-1 flex-col items-center justify-center gap-4 overflow-hidden rounded-xl lg:min-h-0 bg-[radial-gradient(ellipse_at_50%_35%,#1e293b_0%,#0b1220_70%)] p-4">
         {!round && (
           <div className="space-y-3 text-center">
             <p className="text-4xl font-bold">기억 포커</p>
@@ -109,7 +109,7 @@ function PokerDisplayRoom({ code }: { code: string }) {
               <>
                 <SharedCards cards={puzzle.shared} />
                 <p className="text-lg text-white/80">
-                  휴대폰에서 두 자리를 고르세요 · {view.submitted_count} / {view.participant_count}명{seconds !== null && ` · ${seconds}초`}
+                  휴대폰에서 두 자리를 고르세요{seconds !== null && ` · ${seconds}초`}
                 </p>
                 <PokerBoard cards={FACE_DOWN} reserve="12rem" />
               </>
@@ -148,7 +148,7 @@ function PokerDisplayRoom({ code }: { code: string }) {
         {round && (
           // 공개 뒤에는 아래 결과 목록이 승을 보여 주므로 배지 없이 시간만, 높이도 줄여 순위 칸을 남긴다
           <div className={cn("flex min-h-0 flex-col rounded-xl bg-white/5 p-4", revealed ? "max-h-[22vh]" : "max-h-[40vh]")}>
-            <SubmissionBoard participants={view.participants} revealed={!!revealed} tone="dark" />
+            <SubmissionBoard participants={view.participants} revealed={!!revealed} closed={!!expired} tone="dark" />
           </div>
         )}
 

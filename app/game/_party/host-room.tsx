@@ -301,7 +301,7 @@ function HostRoom<P>({ adapter, code }: { adapter: PartyGameAdapter<P>; code: st
           {round && (
             <Card>
               <CardContent className="pt-6">
-                <SubmissionBoard participants={view.participants} revealed={revealed} result={answerResult} className="max-h-96" />
+                <SubmissionBoard participants={view.participants} revealed={revealed} closed={!!expired} result={answerResult} className="max-h-96" />
               </CardContent>
             </Card>
           )}
@@ -311,7 +311,7 @@ function HostRoom<P>({ adapter, code }: { adapter: PartyGameAdapter<P>; code: st
               <CardTitle>참가자 · 답</CardTitle>
               <CardDescription>
                 {!round
-                  ? "문제를 내면 누가 답을 냈는지 여기에 보여요"
+                  ? "문제를 내면 누가 답을 냈는지 위 제출 현황에 보여요"
                   : revealed
                     ? `정답 ${round.answer}개 · 맞힌 사람 ${view.participants.filter((p) => p.correct).length}명`
                     : "답 내용은 공개 후에 보여요"}

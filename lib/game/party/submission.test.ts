@@ -26,6 +26,16 @@ describe("submissionRows", () => {
     expect(submissionRows([p("a", null)], true)[0].status).toBe("missing")
   })
 
+  it("마감됐으면 공개 전이라도 미제출", () => {
+    expect(submissionRows([p("a", null)], false, true)[0].status).toBe("missing")
+    expect(submissionRows([p("a", null)], false, false)[0].status).toBe("waiting")
+  })
+
+  it("시간 칸이 아예 없으면(옛 서버) 안 낸 것으로 본다", () => {
+    const old = { id: "a", name: "A", in_round: true, edits: 0 } as unknown as Parameters<typeof submissionRows>[0][number]
+    expect(submissionRows([old], false)[0]).toMatchObject({ status: "waiting", rank: null })
+  })
+
   it("이번 판 대상이 아닌 사람은 뺀다", () => {
     expect(submissionRows([p("a", 1000), p("b", null, { in_round: false })], false).map((r) => r.id)).toEqual(["a"])
   })

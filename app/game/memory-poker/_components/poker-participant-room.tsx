@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { triggerRandomConfetti } from "@/lib/utils/confetti"
 import { useRoomEvents, useWakeLock } from "@/lib/buzzer/hooks"
-import { handOf, PICK_COUNT } from "@/lib/game/memory-poker"
+import { bestPicks, handOf, MEMORIZE_MS, PICK_COUNT } from "@/lib/game/memory-poker"
 import { describePartyError, partyApi, isGoneError } from "@/lib/game/party/api"
 import { startPickFetch } from "@/lib/game/party/pick-fetch"
 import type { PartyEvent, PartyMyView, PartyRound, PokerPuzzle } from "@/lib/game/party/types"
@@ -102,6 +102,14 @@ export function PokerParticipantPage({ code: rawCode }: { code: string }) {
     if (pickMs === null || hasShared) return
     return startPickFetch(pickMs, () => void refresh())
   }, [roundId, pickMs, hasShared, refresh])
+
+  // 외우기가 시작되면 16장을 받으러 간다(서버는 안내 5초 동안엔 보내지 않는다). 받거나 고르기 시간이 되면 멈춘다
+  const showPuzzle = !!view?.settings.show_puzzle
+  const hasBoard = !!puzzle?.board
+  useEffect(() => {
+    if (pickMs === null || pickMs <= 0 || !showPuzzle || hasBoard || hasShared) return
+    return startPickFetch(pickMs - MEMORIZE_MS, () => void refresh(), { delayMs: 50 + Math.random() * 200 })
+  }, [roundId, pickMs, showPuzzle, hasBoard, hasShared, refresh])
 
   // 마감이 지났는데 진행자 화면이 공개하지 못하면 참여자가 대신 공개를 요청한다
   const expiredAt = round && playing && round.remaining_ms !== null ? round.remaining_ms : null
@@ -247,7 +255,15 @@ export function PokerParticipantPage({ code: rawCode }: { code: string }) {
             <CardContent className="space-y-1 pt-6 text-center">
               <p className="text-sm text-muted-foreground">{roundLabel} 결과</p>
               <p className="text-3xl font-bold">{myHand ? myHand.label : "고르지 않았어요"}</p>
-              <p className={won ? "font-semibold text-amber-600 dark:text-amber-400" : "text-muted-foreground"}>{won ? "이겼어요! +1점" : "이번 판은 졌어요"}</p>
+              <p className={won ? "font-semibold text-amber-600 dark:text-amber-400" : "text-muted-foreground"}>
+                {view.participant_count === 1
+                  ? won
+                    ? "가장 좋은 패를 찾았어요! +1점"
+                    : `혼자 하는 판은 가장 좋은 패(${bestPicks(revealed).hand.label})를 찾아야 1점이에요`
+                  : won
+                    ? "이겼어요! +1점"
+                    : "이번 판은 졌어요"}
+              </p>
             </CardContent>
           </Card>
           <div className="space-y-3 rounded-xl bg-[#0b1220] p-3 text-white">
@@ -309,11 +325,12 @@ function PickForm({
       const res = await api.submitPicks(round.id, selection.map(String))
       if (res.ok) setSent([...selection])
       else setError(res.reason === "closed" ? "마감되어 고를 수 없어요" : res.reason === "not_open" ? "아직 고르기 시간이 아니에요" : "다시 시도해 주세요")
-      void onDone()
     } catch (e) {
       setError(describePartyError(e))
     } finally {
       setPending(false)
+      // 실패(방이 닫힘 등)해도 다시 불러와 화면을 서버 상태에 맞춘다
+      void onDone()
     }
   }
 

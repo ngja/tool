@@ -1,6 +1,6 @@
 "use client"
 
-import { useCallback, useEffect, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import Link from "next/link"
 import { DoorClosed, Lock, Users } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
@@ -20,15 +20,22 @@ export function RoomLobby({ game, basePath }: { game: PartyGameId; basePath: str
   const [now, setNow] = useState(() => Date.now())
   const [closeTarget, setCloseTarget] = useState<string | null>(null)
   const [closing, setClosing] = useState(false)
+  const [closeError, setCloseError] = useState("")
+  // 요청마다 번호를 매겨 가장 최근 요청의 응답만 반영한다(닫은 직후 늦게 온 옛 목록이 방을 되살리지 않게)
+  const seqRef = useRef(0)
 
   const load = useCallback(async () => {
+    const seq = ++seqRef.current
     try {
-      setRooms(await listPartyRooms(game))
+      const next = await listPartyRooms(game)
+      if (seq !== seqRef.current) return
+      setRooms(next)
       setError("")
     } catch (e) {
+      if (seq !== seqRef.current) return
       setError(describePartyError(e))
     } finally {
-      setNow(Date.now())
+      if (seq === seqRef.current) setNow(Date.now())
     }
   }, [game])
 
@@ -49,16 +56,22 @@ export function RoomLobby({ game, basePath }: { game: PartyGameId; basePath: str
   const close = async () => {
     if (!closeTarget) return
     setClosing(true)
+    setCloseError("")
     try {
       await partyApi("host").closeRoom(closeTarget)
       setCloseTarget(null)
       await load()
     } catch (e) {
-      setError(describePartyError(e))
-      setCloseTarget(null)
+      // 실패는 확인 창 안에 보여 주고 창을 열어 둔다(다시 누르거나 취소)
+      setCloseError(describePartyError(e))
     } finally {
       setClosing(false)
     }
+  }
+
+  const openClose = (code: string) => {
+    setCloseError("")
+    setCloseTarget(code)
   }
 
   return (
@@ -99,7 +112,7 @@ export function RoomLobby({ game, basePath }: { game: PartyGameId; basePath: str
                     <Button asChild size="sm" variant="outline">
                       <Link href={`${basePath}/${r.code}/host`}>진행자로 열기</Link>
                     </Button>
-                    <Button size="sm" variant="ghost" className="text-destructive hover:text-destructive" onClick={() => setCloseTarget(r.code)}>
+                    <Button size="sm" variant="ghost" className="text-destructive hover:text-destructive" onClick={() => openClose(r.code)}>
                       <DoorClosed />
                       닫기
                     </Button>
@@ -128,6 +141,11 @@ export function RoomLobby({ game, basePath }: { game: PartyGameId; basePath: str
               {closeTarget} 방을 닫을까요? 참가자 화면에 방이 닫혔다고 나오고, 다시 열 수 없어요.
             </DialogDescription>
           </DialogHeader>
+          {closeError && (
+            <p className="text-sm text-destructive" role="alert">
+              {closeError}
+            </p>
+          )}
           <DialogFooter>
             <Button variant="outline" onClick={() => setCloseTarget(null)} disabled={closing}>
               취소

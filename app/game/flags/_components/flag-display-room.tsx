@@ -103,8 +103,8 @@ function FlagDisplayRoom({ code }: { code: string }) {
   const nameOf = (id: string) => view.participants.find((p) => p.id === id)?.name ?? "?"
 
   return (
-    <div className="fixed inset-0 z-[60] flex flex-col gap-4 bg-[#0b1220] p-4 text-white lg:flex-row">
-      <div className="relative flex min-h-0 flex-1 flex-col items-center justify-center gap-4 overflow-hidden rounded-xl bg-[radial-gradient(ellipse_at_50%_35%,#1e293b_0%,#0b1220_70%)] p-4">
+    <div className="fixed inset-0 z-[60] flex flex-col gap-4 overflow-y-auto bg-[#0b1220] p-4 text-white lg:flex-row lg:overflow-hidden">
+      <div className="relative flex min-h-[70vh] flex-1 flex-col items-center justify-center gap-4 overflow-hidden rounded-xl lg:min-h-0 bg-[radial-gradient(ellipse_at_50%_35%,#1e293b_0%,#0b1220_70%)] p-4">
         {!current && (
           <div className="space-y-3 text-center">
             <p className="text-4xl font-bold">만국기</p>
@@ -121,7 +121,7 @@ function FlagDisplayRoom({ code }: { code: string }) {
             renderPick={() => (
               <>
                 <p className="text-lg text-white/80">
-                  휴대폰에서 판에 섞인 앞서 나온 국기 {current.max_picks}개를 찾으세요 · {view.submitted_count} / {view.round_participant_count}명
+                  휴대폰에서 판에 섞인 앞서 나온 국기 {current.max_picks}개를 찾으세요
                   {seconds !== null && ` · ${seconds}초`}
                 </p>
                 {puzzle.grid && (
@@ -166,7 +166,7 @@ function FlagDisplayRoom({ code }: { code: string }) {
 
         {current && (
           <div className="flex min-h-0 max-h-[45vh] flex-col rounded-xl bg-white/5 p-4">
-            <SubmissionBoard participants={view.participants} revealed={current.revealed} result={flagSubmitResult} tone="dark" />
+            <SubmissionBoard participants={view.participants} revealed={current.revealed} closed={!!expired} result={flagSubmitResult} tone="dark" />
           </div>
         )}
 

@@ -97,8 +97,8 @@ function DisplayRoom<P>({ adapter, code }: { adapter: PartyGameAdapter<P>; code:
   const Board = adapter.Board
 
   return (
-    <div className="fixed inset-0 z-[60] flex flex-col gap-4 bg-[#0b1220] p-4 text-white lg:flex-row">
-      <Board puzzle={puzzle} className="min-h-0 flex-1">
+    <div className="fixed inset-0 z-[60] flex flex-col gap-4 overflow-y-auto bg-[#0b1220] p-4 text-white lg:flex-row lg:overflow-hidden">
+      <Board puzzle={puzzle} className="min-h-[70vh] flex-1 lg:min-h-0">
         <StageOverlay
           round={round?.number}
           difficulty={difficultyLabel(adapter, round?.difficulty)}
@@ -135,7 +135,7 @@ function DisplayRoom<P>({ adapter, code }: { adapter: PartyGameAdapter<P>; code:
         {round && (
           <div className="flex min-h-0 max-h-[50vh] flex-col rounded-xl bg-white/5 p-4">
             {revealed && <p className="mb-2 text-sm text-white/60">맞힌 사람 {correct.length}명</p>}
-            <SubmissionBoard participants={view.participants} revealed={revealed} result={answerResult} tone="dark" />
+            <SubmissionBoard participants={view.participants} revealed={revealed} closed={!!expired} result={answerResult} tone="dark" />
           </div>
         )}
 

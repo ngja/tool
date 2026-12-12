@@ -129,8 +129,15 @@ function PokerHostRoom({ code }: { code: string }) {
   const autoRevealedRef = useRef<string | null>(null)
   useEffect(() => {
     if (!round || !playing || !pickOpen || !(expired || allIn) || autoRevealedRef.current === round.id) return
-    autoRevealedRef.current = round.id
-    const id = setTimeout(() => void run(() => api.reveal(code)), allIn ? 800 : 0)
+    // 표시는 실제로 공개를 요청할 때 남긴다: 기다리는 0.8초 사이 화면이 바뀌어 예약이 취소돼도 다시 걸리게
+    const roundId = round.id
+    const id = setTimeout(
+      () => {
+        autoRevealedRef.current = roundId
+        void run(() => api.reveal(code))
+      },
+      allIn ? 800 : 0,
+    )
     return () => clearTimeout(id)
   }, [round, playing, pickOpen, expired, allIn, run, api, code])
 
@@ -220,7 +227,10 @@ function PokerHostRoom({ code }: { code: string }) {
               {round && <span className="font-semibold text-white">{roundLabel}</span>}
               {playing && pickOpen && (
                 <span>
-                  {view.submitted_count} / {view.participant_count}명 제출{seconds !== null && ` · ${seconds}초`}
+                  {/* 제출 인원은 아래 제출 현황에 있으니 크게 보기(패널이 안 보임)에서만 */}
+                  {focus && `${view.submitted_count} / ${view.participant_count}명 제출`}
+                  {focus && seconds !== null && " · "}
+                  {seconds !== null && `${seconds}초`}
                 </span>
               )}
               {focus && (
@@ -261,12 +271,7 @@ function PokerHostRoom({ code }: { code: string }) {
                   renderPick={() => (
                     <>
                       <SharedCards cards={puzzle.shared} />
-                      <p className="text-white/70">
-                        각자 휴대폰에서 두 자리를 고르세요 ·{" "}
-                        <span className="font-semibold text-white">
-                          {view.submitted_count} / {view.participant_count}명 제출
-                        </span>
-                      </p>
+                      <p className="text-white/70">각자 휴대폰에서 두 자리를 고르세요</p>
                       <PokerBoard cards={FACE_DOWN} reserve="18rem" />
                     </>
                   )}
@@ -301,7 +306,7 @@ function PokerHostRoom({ code }: { code: string }) {
           {round && (
             <Card>
               <CardContent className="pt-6">
-                <SubmissionBoard participants={view.participants} revealed={!!round.revealed} result={pokerSubmitResult} className="max-h-96" />
+                <SubmissionBoard participants={view.participants} revealed={!!round.revealed} closed={!!expired} result={pokerSubmitResult} className="max-h-96" />
               </CardContent>
             </Card>
           )}
@@ -311,7 +316,7 @@ function PokerHostRoom({ code }: { code: string }) {
               <CardTitle>참가자</CardTitle>
               <CardDescription>
                 {!round
-                  ? "판을 시작하면 누가 골랐는지 여기에 보여요"
+                  ? "판을 시작하면 누가 골랐는지 위 제출 현황에 보여요"
                   : round.revealed
                     ? "점수 순"
                     : "고른 카드는 공개 뒤에 보여요"}

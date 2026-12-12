@@ -303,7 +303,8 @@ export function LocalGame<P>({ adapter, storageKey, subtitle, readyHint, rules, 
         </div>
 
         <div className="space-y-6">
-          <OnlineCard game={adapter.id} basePath={adapter.basePath} />
+          {/* 문제를 푸는 동안엔 숨겨 열린 방 목록도 새로 불러오지 않는다(만국기·기억 포커와 같게) */}
+          {phase !== "playing" && <OnlineCard game={adapter.id} basePath={adapter.basePath} />}
 
           <Card>
             <CardHeader>

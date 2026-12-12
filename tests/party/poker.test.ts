@@ -74,12 +74,13 @@ describe("기억 포커 라운드 열기", () => {
     await expect(rpc(f.host, "party_open_round", { p_code: f.code, p_difficulty: "easy", p_puzzle: { heights: [] } })).rejects.toThrow("invalid_puzzle")
   })
 
-  test("고르기 전: 참여자는 판(설정이 켜져 있을 때)만, 공유 카드는 아직, 제출·공개는 막힌다", async () => {
+  test("고르기 전: 안내 동안 참여자는 카드를 못 받고, 제출·공개는 막힌다", async () => {
     const f = await setup(1)
     await open(f)
     const mine = await myView(f.players[0].client, f.code)
     expect(mine.game).toBe("poker")
-    expect(mine.round).toMatchObject({ puzzle: { board: BOARD, shared: null }, revealed: false, max_picks: 2 })
+    // 안내 5초 동안엔 16장도 아직 안 준다(외우기가 시작되면 준다: server-minors.test.ts)
+    expect(mine.round).toMatchObject({ puzzle: { board: null, shared: null }, revealed: false, max_picks: 2 })
     const expected = pokerTimeline().pickAtMs
     expect(mine.round!.pick_ms).toBeGreaterThan(expected - 5000)
     expect(mine.round!.pick_ms).toBeLessThanOrEqual(expected)

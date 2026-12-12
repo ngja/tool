@@ -16,19 +16,24 @@ export type SubmissionRow = {
   status: "submitted" | "waiting" | "missing"
 }
 
-/** 이번 판 대상만, 낸 사람은 처음 시각 순(같으면 이름순)으로 순위를 매기고 안 낸 사람은 아래에 */
+/**
+ * 이번 판 대상만, 낸 사람은 처음 시각 순(같으면 이름순)으로 순위를 매기고 안 낸 사람은 아래에.
+ * 안 낸 사람은 공개됐거나 마감됐으면 "미제출", 아니면 "대기"
+ */
 export function submissionRows(
   participants: Pick<PartyParticipant, "id" | "name" | "in_round" | "first_ms" | "last_ms" | "edits">[],
   revealed: boolean,
+  closed = false,
 ): SubmissionRow[] {
   const inRound = participants.filter((p) => p.in_round)
+  // first_ms 가 아예 없는 응답(시간 칸이 없는 서버)도 안 낸 것으로 본다
   const done = inRound
-    .filter((p) => p.first_ms !== null)
+    .filter((p) => p.first_ms != null)
     .sort((a, b) => a.first_ms! - b.first_ms! || a.name.localeCompare(b.name, "ko"))
-  const pending = inRound.filter((p) => p.first_ms === null)
+  const pending = inRound.filter((p) => p.first_ms == null)
   return [
     ...done.map((p, i) => ({ id: p.id, name: p.name, rank: i + 1, firstMs: p.first_ms, lastMs: p.last_ms, edits: p.edits, status: "submitted" as const })),
-    ...pending.map((p) => ({ id: p.id, name: p.name, rank: null, firstMs: null, lastMs: null, edits: p.edits, status: revealed ? ("missing" as const) : ("waiting" as const) })),
+    ...pending.map((p) => ({ id: p.id, name: p.name, rank: null, firstMs: null, lastMs: null, edits: p.edits, status: revealed || closed ? ("missing" as const) : ("waiting" as const) })),
   ]
 }
 

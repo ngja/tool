@@ -255,9 +255,9 @@ export function PartyParticipantPage<P>({ adapter, code: rawCode }: { adapter: P
           submitted={view.my_answer?.value ?? null}
           progress={`${view.submitted_count} / ${view.participant_count}명 제출`}
           onSubmit={async (value) => {
-            const res = await api.submitAnswer(round.id, value)
+            // 실패(방이 닫힘 등)해도 다시 불러와 화면을 서버 상태에 맞춘다
+            const res = await api.submitAnswer(round.id, value).finally(() => void refresh())
             if (res.ok) setView((v) => (v ? { ...v, my_answer: { value: res.value, picks: null, correct: null, points: null } } : v))
-            void refresh()
             return res.ok ? null : res.reason === "closed" ? "마감되어 답을 낼 수 없어요" : "다시 시도해 주세요"
           }}
         />

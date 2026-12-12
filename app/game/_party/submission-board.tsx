@@ -10,6 +10,8 @@ export type SubmissionResult = { text: string; tone: "good" | "bad" | "neutral" 
 type Props = {
   participants: PartyParticipant[]
   revealed: boolean
+  /** 마감됐는지(공개 전이라도 안 낸 사람은 "미제출") */
+  closed?: boolean
   /** 공개 뒤 줄마다 붙일 결과 배지(맞음/틀림, 3개, 승 …). 게임마다 넘겨준다 */
   result?: (p: PartyParticipant) => SubmissionResult | null
   tone?: "light" | "dark"
@@ -36,8 +38,8 @@ const BADGE = {
 }
 
 /** 진행자·전광판 "제출 현황": 낸 순서, 처음 낸 시간(크게), 고쳤으면 마지막 시간(작게), 공개 뒤 결과 */
-export function SubmissionBoard({ participants, revealed, result, tone = "light", className }: Props) {
-  const rows = submissionRows(participants, revealed)
+export function SubmissionBoard({ participants, revealed, closed, result, tone = "light", className }: Props) {
+  const rows = submissionRows(participants, revealed, closed)
   const byId = new Map(participants.map((p) => [p.id, p]))
   const submitted = rows.filter((r) => r.status === "submitted").length
   const dark = tone === "dark"

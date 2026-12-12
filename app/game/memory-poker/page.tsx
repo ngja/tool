@@ -84,6 +84,8 @@ export default function MemoryPokerPage() {
   const ids = useMemo(() => matchPlayers.map((p) => p.id), [matchPlayers])
   const nameOf = useCallback((id: string) => matchPlayers.find((p) => p.id === id)?.name ?? "", [matchPlayers])
   const solo = matchPlayers.length === 1 && matchPlayers[0].id === SOLO
+  // 혼자(연습이든 이름 1명이든)면 연습 규칙이고, 넘겨주기 화면 없이 바로 고른다
+  const single = matchPlayers.length === 1
 
   // 외우기: 0.1초마다 시계를 돌리고, 시간이 다 되면 뒤집는다
   useEffect(() => {
@@ -93,8 +95,8 @@ export default function MemoryPokerPage() {
   }, [phase])
   const memo = phase === "memorize" && now > 0 ? pokerPhaseAt(now - startedAt) : null
   useEffect(() => {
-    if (memo?.kind === "pick") setPhase(solo ? "pick" : "shared") // eslint-disable-line react-hooks/set-state-in-effect -- 외우기 시간이 끝나면 뒤집는다
-  }, [memo?.kind, solo])
+    if (memo?.kind === "pick") setPhase(single ? "pick" : "shared") // eslint-disable-line react-hooks/set-state-in-effect -- 외우기 시간이 끝나면 뒤집는다
+  }, [memo?.kind, single])
 
   const startRound = (list: Player[], index: number) => {
     const ps = list.map((p) => p.id)
@@ -147,7 +149,7 @@ export default function MemoryPokerPage() {
     setScores((s) => ({ ...s, ...Object.fromEntries(winners.map((id) => [id, (s[id] ?? 0) + 1])) }))
     setHistory((h) => [...h, winners])
     setPhase("reveal")
-    if (winners.length > 0 && (solo || winners.length < ids.length)) triggerRandomConfetti()
+    if (winners.length > 0 && (single || winners.length < ids.length)) triggerRandomConfetti()
   }
 
   const addPlayer = () => {
@@ -217,7 +219,11 @@ export default function MemoryPokerPage() {
                 <p className="text-2xl font-bold">기억 포커</p>
                 <p className="text-white/70">16장을 20초 동안 외운 뒤, 뒤집힌 판에서 두 자리를 골라 공유 카드 3장과 족보를 만들어요.</p>
                 <p className="text-sm text-white/50">
-                  {players.length === 0 ? "참가자를 추가하지 않으면 혼자 연습해요(가장 좋은 패를 찾으면 1점)." : `${players.length}명이 차례로 고르고, 판마다 가장 높은 족보가 1점을 얻어요.`}
+                  {players.length === 0
+                    ? "참가자를 추가하지 않으면 혼자 연습해요(가장 좋은 패를 찾으면 1점)."
+                    : players.length === 1
+                      ? "혼자 할 때는 16장으로 만들 수 있는 가장 좋은 패를 찾아야 1점이에요."
+                      : `${players.length}명이 차례로 고르고, 판마다 가장 높은 족보가 1점을 얻어요.`}
                 </p>
                 <Button size="lg" variant="secondary" onClick={startMatch}>
                   <Play />
@@ -299,8 +305,8 @@ export default function MemoryPokerPage() {
                   <PokerBoard
                     cards={round.board}
                     highlight={best.picks[0]}
-                    picked={solo ? (picks[SOLO] ?? []) : []}
-                    marks={solo ? undefined : pickCounts(ids, picks)}
+                    picked={single ? (picks[ids[0]] ?? []) : []}
+                    marks={single ? undefined : pickCounts(ids, picks)}
                     reserve="18rem"
                   />
                   {/* 크게 보기에서도 누가 이겼는지 보이도록 판 옆(좁으면 아래)에 각자의 패 */}
@@ -432,6 +438,7 @@ export default function MemoryPokerPage() {
               족보는 조합 숫자가 높은 쪽, 그것도 같으면 나머지 카드 숫자가 높은 쪽이 이겨요. 문양은 비교하지 않아요.
             </li>
             <li>판마다 가장 높은 족보를 만든 사람이 1점, 비기면 비긴 사람 모두 1점이에요. 원하는 만큼 판을 이어 가요.</li>
+            <li>혼자 할 때는(온라인 방에 1명뿐일 때도) 16장으로 만들 수 있는 가장 좋은 패를 찾아야 1점이에요.</li>
             <li>혼자 할 때는 16장으로 만들 수 있는 가장 좋은 패와 같은 족보를 만들면 1점이에요.</li>
           </ol>
         </CardContent>

@@ -348,11 +348,12 @@ function PickForm({
       const res = await api.submitPicks(round.id, selection)
       if (res.ok) setSent(res.picks)
       else setError(res.reason === "closed" ? "마감되어 고를 수 없어요" : res.reason === "not_open" ? "아직 고르기 시간이 아니에요" : "다시 시도해 주세요")
-      void onDone()
     } catch (e) {
       setError(describePartyError(e))
     } finally {
       setPending(false)
+      // 실패(방이 닫힘 등)해도 다시 불러와 화면을 서버 상태에 맞춘다
+      void onDone()
     }
   }
 
