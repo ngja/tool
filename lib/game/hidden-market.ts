@@ -298,11 +298,12 @@ const broken = (rules: Rule[]) => {
 // ── 규칙 글 ──────────────────────────────────────────────────
 
 /**
- * 규칙 글 조각. stage 가 있으면 빈칸이 될 수 있는 칸(열리는 단계 0..4), 없으면 고정 글자. final 칸은 마지막 단계에 연다.
+ * 규칙 글 조각. stage 가 있으면 빈칸이 될 수 있는 칸(열리는 단계 0..4), 없으면 고정 글자.
+ * core 는 그 규칙의 핵심 칸(방향·대상·기준처럼 추리의 답): 마지막 공개(4단계)에 연다.
  * link 는 같은 규칙 안 다른 칸의 번호: 부호만 다른 짝이라 그 칸과 같은 단계에 연다.
  * word 는 틀마다 늘 같은 낱말(오른·매수량 등): 처음엔 가리고 첫 공개 때 연다(글자 수로 맞혀 보는 재미, 정보는 없음)
  */
-export type Piece = { text: string; stage?: number; final?: boolean; link?: number; word?: boolean }
+export type Piece = { text: string; stage?: number; core?: boolean; link?: number; word?: boolean }
 /** 화면용 조각. hidden(빈칸)·next(다음 단계에 열릴 빈칸)는 글자 없이 낱말별 글자 수(w)만 있다: 한 글자 = 네모 한 칸 */
 export type Segment = { t: string; k?: "hidden" | "next"; w?: number[] }
 
@@ -310,6 +311,7 @@ const fixed = (text: string): Piece => ({ text })
 const slot = (text: string): Piece => ({ text, stage: 0 })
 const mirror = (text: string, of: number): Piece => ({ text, stage: 0, link: of })
 const word = (text: string): Piece => ({ text, stage: 0, word: true })
+const core = (text: string): Piece => ({ text, stage: 0, core: true })
 const signedPct = (n: number) => `${n > 0 ? "+" : ""}${n}%`
 const signedWon = (n: number) => `${n > 0 ? "+" : n < 0 ? "-" : ""}${Math.abs(n).toLocaleString("ko-KR")}원`
 
@@ -319,53 +321,53 @@ export function ruleSource(rule: Rule, self: number, companies: string[]): Piece
   switch (rule.kind) {
     case "breadth":
       return [
-        fixed("지난번에 "), word("오른"), fixed(" 종목이 "), slot(String(rule.up)), fixed("개 이상이면 "), slot(signedPct(rule.upPct)),
-        fixed(", "), word("내린"), fixed(" 종목이 "), slot(String(rule.down)), fixed("개 이상이면 "), slot(signedPct(-rule.downPct)),
+        fixed("지난번에 "), word("오른"), fixed(" 종목이 "), slot(String(rule.up)), fixed("개 이상이면 "), core(signedPct(rule.upPct)),
+        fixed(", "), word("내린"), fixed(" 종목이 "), slot(String(rule.down)), fixed("개 이상이면 "), core(signedPct(-rule.downPct)),
       ]
     case "follow": {
       const [a, b] = rule.inverse ? [-rule.pct, rule.pct] : [rule.pct, -rule.pct]
-      return [slot(name(rule.target)), fixed("의 가격이 지난번에 "), word("올랐으면"), fixed(" "), slot(signedPct(a)), fixed(", 그렇지 않으면 "), mirror(signedPct(b), 4)]
+      return [slot(name(rule.target)), fixed("의 가격이 지난번에 "), word("올랐으면"), fixed(" "), core(signedPct(a)), fixed(", 그렇지 않으면 "), mirror(signedPct(b), 4)]
     }
     case "holdChange": {
       const sign = rule.follow ? 1 : -1
       return [
-        slot(name(rule.target)), fixed("의 보유 총량이 "), word("늘어난"), fixed(" 만큼 1주당 "), slot(signedWon(sign * rule.perShare)),
+        slot(name(rule.target)), fixed("의 보유 총량이 "), word("늘어난"), fixed(" 만큼 1주당 "), core(signedWon(sign * rule.perShare)),
         fixed(", 줄어든 만큼 1주당 "), mirror(signedWon(-sign * rule.perShare), 4),
       ]
     }
     case "pattern":
-      return [fixed("주가 그래프가 "), slot(rule.shape), fixed(" 모양을 반복해서 그린다 ("), { text: rule.steps.map(signedPct).join(" → "), stage: 0, final: true }, fixed(")")]
+      return [fixed("주가 그래프가 "), slot(rule.shape), fixed(" 모양을 반복해서 그린다 ("), core(rule.steps.map(signedPct).join(" → ")), fixed(")")]
     case "secret":
-      return [slot(name(rule.target)), fixed("에 "), word("시크릿이 걸려 있으면"), fixed(" "), slot(signedPct(rule.pct)), fixed(", 그렇지 않으면 "), slot(signedWon(-rule.won))]
+      return [core(name(rule.target)), fixed("에 "), word("시크릿이 걸려 있으면"), fixed(" "), slot(signedPct(rule.pct)), fixed(", 그렇지 않으면 "), slot(signedWon(-rule.won))]
     case "buyCompare":
       return [
-        fixed(`${name(self)}의 `), word("매수량"), fixed("이 "), slot(name(rule.target)), fixed("의 매수량보다 많으면 "), slot(signedWon(rule.up)),
+        fixed(`${name(self)}의 `), word("매수량"), fixed("이 "), core(name(rule.target)), fixed("의 매수량보다 많으면 "), slot(signedWon(rule.up)),
         fixed(", 그렇지 않으면 "), slot(signedWon(-rule.down)),
       ]
     case "holdRange":
       return [
-        fixed(`${name(self)}의 보유 총량이 `), slot(String(rule.min)), fixed("주 이상 "), slot(String(rule.max)), fixed("주 이하이면 "), slot(signedWon(rule.won)),
+        fixed(`${name(self)}의 보유 총량이 `), core(String(rule.min)), fixed("주 이상 "), core(String(rule.max)), fixed("주 이하이면 "), slot(signedWon(rule.won)),
         fixed(", 그렇지 않으면 "), mirror(signedWon(-rule.won), 5),
       ]
     case "sellPressure":
-      return [slot(name(rule.target)), fixed("의 "), word("매도량이 매수량보다 많으면"), fixed(" "), slot(signedPct(-rule.downPct)), fixed(", 그렇지 않으면 "), slot(signedPct(rule.upPct))]
+      return [core(name(rule.target)), fixed("의 "), word("매도량이 매수량보다 많으면"), fixed(" "), slot(signedPct(-rule.downPct)), fixed(", 그렇지 않으면 "), slot(signedPct(rule.upPct))]
     case "priceBand":
-      return [fixed("주가가 "), slot(signedWon(rule.level).slice(1)), fixed(" 이상이면 "), slot(signedPct(-rule.downPct)), fixed(", 그렇지 않으면 "), slot(signedPct(rule.upPct))]
+      return [fixed("주가가 "), core(signedWon(rule.level).slice(1)), fixed(" 이상이면 "), slot(signedPct(-rule.downPct)), fixed(", 그렇지 않으면 "), slot(signedPct(rule.upPct))]
     case "priceRank":
       return [
-        fixed(`${companies.length}종목 중 주가가 가장 `), word("낮으면"), fixed(" "), slot(signedPct(rule.lowPct)),
+        fixed(`${companies.length}종목 중 주가가 가장 `), word("낮으면"), fixed(" "), core(signedPct(rule.lowPct)),
         fixed(", 가장 "), word("높으면"), fixed(" "), slot(signedPct(-rule.highPct)),
       ]
     case "chase":
-      return [fixed("주가가 "), slot(name(rule.target)), fixed("보다 "), word("낮으면"), fixed(" "), slot(signedPct(rule.upPct)), fixed(", 그렇지 않으면 "), slot(signedPct(-rule.downPct))]
+      return [fixed("주가가 "), core(name(rule.target)), fixed("보다 "), word("낮으면"), fixed(" "), slot(signedPct(rule.upPct)), fixed(", 그렇지 않으면 "), slot(signedPct(-rule.downPct))]
     case "noSell":
       return [
-        fixed(`${name(self)} 주식을 `), word("아무도 팔지 않으면"), fixed(" "), slot(signedPct(rule.pct)),
+        fixed(`${name(self)} 주식을 `), word("아무도 팔지 않으면"), fixed(" "), core(signedPct(rule.pct)),
         fixed(", "), word("한 주라도 팔리면"), fixed(" "), slot(signedWon(-rule.won)),
       ]
     case "volume":
       return [
-        fixed(`${name(self)}의 `), word("매수량과 매도량을 합친 거래량"), fixed("이 "), slot(String(rule.min)), fixed("주 이상이면 "),
+        fixed(`${name(self)}의 `), word("매수량과 매도량을 합친 거래량"), fixed("이 "), core(String(rule.min)), fixed("주 이상이면 "),
         slot(signedPct(rule.upPct)), fixed(", 그렇지 않으면 "), slot(signedPct(-rule.downPct)),
       ]
   }
@@ -375,45 +377,37 @@ export function fullRuleText(pieces: Piece[]): string {
   return pieces.map((p) => p.text).join("")
 }
 
-/** 처음부터 보이는 정보 칸의 비율(나머지는 1~4단계에 고루 열린다) */
-export const VISIBLE_AT_START = 0.2
+/** 덜 중요한 칸이 둘 이상인 규칙이 처음에 그중 하나를 보여 줄 확률 */
+export const START_HINT_CHANCE = 0.5
 
 /**
- * 칸마다 열리는 단계를 정한다: 정보가 있는 칸은 약 VISIBLE_AT_START 만 처음부터(0), 나머지는 1~4 에 고루.
- * 규칙마다 정보 칸 하나는 반드시 처음에 가리고, word 칸은 1단계, final 칸(그래프 수열)은 4단계에 연다
+ * 칸마다 열리는 단계를 정한다.
+ * - core(핵심) 칸은 마지막 공개(4단계), word 칸(틀마다 같은 낱말)은 첫 공개(1단계)
+ * - 덜 중요한 칸: 둘 이상인 규칙은 START_HINT_CHANCE 확률로 하나만 처음부터(0) 보이고, 나머지는 1~3단계에 고루.
+ *   하나뿐인 규칙은 처음엔 가리고 2~3단계에 연다(그 규칙도 중간에 열리는 칸이 있게)
+ * - 부호만 다른 짝(link)은 짝과 같은 단계
  */
 export function assignStages(sources: Piece[][], random: () => number = Math.random): Piece[][] {
   const out = sources.map((pieces) => pieces.map((p) => ({ ...p })))
-  const refs: { rule: number; piece: number }[] = []
-  out.forEach((pieces, rule) =>
-    pieces.forEach((p, piece) => p.stage !== undefined && !p.final && !p.word && p.link === undefined && refs.push({ rule, piece })),
-  )
-  const finals = out.flatMap((pieces) => pieces.filter((p) => p.final))
-  for (const p of finals) p.stage = 4
-  for (const p of out.flat()) if (p.word) p.stage = 1
-  const total = refs.length + finals.length
-
-  // 규칙마다 하나씩 반드시 가릴 칸(final 칸이 있는 규칙은 이미 가려짐)
-  const mustHide = new Set<string>()
+  const rest: { rule: number; piece: number; only: boolean }[] = []
   out.forEach((pieces, rule) => {
-    if (pieces.some((p) => p.final)) return
-    const mine = refs.filter((r) => r.rule === rule)
-    if (mine.length === 0) return
-    const pick = mine[Math.floor(random() * mine.length)]
-    mustHide.add(`${pick.rule}:${pick.piece}`)
+    const minor: number[] = []
+    pieces.forEach((p, i) => {
+      if (p.stage === undefined || p.link !== undefined) return
+      if (p.core) p.stage = 4
+      else if (p.word) p.stage = 1
+      else minor.push(i)
+    })
+    let shown = -1
+    if (minor.length >= 2 && random() < START_HINT_CHANCE) {
+      shown = minor[Math.floor(random() * minor.length)]
+      pieces[shown].stage = 0
+    }
+    for (const i of minor) if (i !== shown) rest.push({ rule, piece: i, only: minor.length === 1 })
   })
-
-  const pool = shuffle(refs, random)
-  const visibleTarget = Math.round(total * VISIBLE_AT_START)
-  const visible = pool.filter((r) => !mustHide.has(`${r.rule}:${r.piece}`)).slice(0, visibleTarget)
-  const visibleKeys = new Set(visible.map((r) => `${r.rule}:${r.piece}`))
-  const hidden = shuffle(
-    pool.filter((r) => !visibleKeys.has(`${r.rule}:${r.piece}`)),
-    random,
-  )
-  for (const r of visible) out[r.rule][r.piece].stage = 0
-  hidden.forEach((r, i) => {
-    out[r.rule][r.piece].stage = 1 + (i % 4)
+  shuffle(rest, random).forEach((r, k) => {
+    const stage = 1 + (k % 3)
+    out[r.rule][r.piece].stage = r.only ? Math.max(2, stage) : stage
   })
   for (const pieces of out) for (const p of pieces) if (p.link !== undefined) p.stage = pieces[p.link].stage
   return out

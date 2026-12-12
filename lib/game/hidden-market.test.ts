@@ -336,6 +336,7 @@ describe("규칙 글", () => {
   })
 
   test("단계 분배", () => {
+    let openAtStart = 0
     for (let seed = 1; seed <= 100; seed++) {
       const m = generateMarket(6, seeded(seed))
       const sources = assignStages(m.rules.map((r, i) => ruleSource(r, i, m.companies)), seeded(seed + 500))
@@ -346,14 +347,38 @@ describe("규칙 글", () => {
       for (let s = 1; s <= 4; s++) expect(slots.some((p) => p.stage === s)).toBe(true)
       // 틀마다 같은 낱말 칸은 처음엔 모두 빈칸, 첫 공개 때 열린다
       for (const p of slots.filter((x) => x.word)) expect(p.stage).toBe(1)
-      // 정보가 있는 칸은 처음에 10~30% 만 보인다
-      const info = slots.filter((p) => !p.word && !p.final && p.link === undefined)
-      const visible = info.filter((p) => p.stage === 0).length / info.length
-      expect(visible).toBeGreaterThanOrEqual(0.1)
-      expect(visible).toBeLessThanOrEqual(0.3)
-      // 처음에는 칸 대부분이 빈칸
-      expect(slots.filter((p) => p.stage === 0).length / slots.length).toBeLessThanOrEqual(0.25)
+      // 핵심 칸은 규칙마다 하나 이상이고 모두 마지막 공개(4단계)에 열린다
+      for (const pieces of sources) expect(pieces.some((p) => p.core)).toBe(true)
+      for (const p of slots.filter((x) => x.core)) expect(p.stage).toBe(4)
+      sources.forEach((pieces) => {
+        const minor = pieces.filter((p) => p.stage !== undefined && !p.word && !p.core && p.link === undefined)
+        // 처음에 보이는 칸은 규칙마다 많아야 하나(부호만 다른 짝은 하나로 셈), 덜 중요한 칸 중에서만
+        expect(minor.filter((p) => p.stage === 0).length).toBeLessThanOrEqual(1)
+        // 덜 중요한 칸이 하나뿐인 규칙은 그것도 처음엔 가려 두었다가 2~3단계에 연다
+        if (minor.length === 1) expect(minor[0].stage).toBeGreaterThanOrEqual(2)
+        for (const p of minor) expect(p.stage).toBeLessThanOrEqual(3)
+      })
+      // 처음에는 칸 대부분이 빈칸: 방마다 많아야 1/4, 평균 15% 이하
+      const open = slots.filter((p) => p.stage === 0).length / slots.length
+      expect(open).toBeLessThanOrEqual(0.25)
+      openAtStart += open
     }
+    expect(openAtStart / 100).toBeLessThanOrEqual(0.15)
+  })
+
+  test("틀마다 핵심 칸은 마지막 공개 때 열린다", () => {
+    const late = (rule: Rule) =>
+      assignStages([ruleSource(rule, 0, NAMES)], seeded(9))[0]
+        .filter((p) => p.stage === 4)
+        .map((p) => p.text)
+    expect(late({ kind: "secret", target: 3, pct: 13, won: 1000 })).toEqual(["라온건설"])
+    expect(late({ kind: "priceBand", level: 15000, downPct: 12, upPct: 8 })).toEqual(["15,000원"])
+    expect(late({ kind: "volume", min: 30, upPct: 15, downPct: 10 })).toEqual(["30"])
+    expect(late({ kind: "follow", target: 1, pct: 10, inverse: true })).toEqual(["-10%", "+10%"])
+    expect(late({ kind: "breadth", up: 3, upPct: 17, down: 4, downPct: 13 })).toEqual(["+17%", "-13%"])
+    expect(late({ kind: "holdRange", min: 10, max: 30, won: 1500 })).toEqual(["10", "30"])
+    expect(late({ kind: "chase", target: 4, upPct: 12, downPct: 9 })).toEqual(["마루제약"])
+    expect(late({ kind: "pattern", shape: "산", steps: [20, -10, -10] })).toEqual(["+20% → -10% → -10%"])
   })
 
   test("처음에 가려진 칸 중 정보가 있는 칸이 규칙마다 하나 이상이다", () => {
