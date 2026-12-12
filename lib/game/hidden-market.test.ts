@@ -9,6 +9,7 @@ import {
   nextPrice,
   nextPrices,
   PATTERN_SHAPES,
+  RULE_FAMILY,
   type Piece,
   type Rule,
   type RoundInput,
@@ -121,6 +122,28 @@ describe("nextPrice", () => {
     expect(nextPrice(rule, 0, input())).toBe(8800)
     expect(nextPrice(rule, 0, input({ prices: at(0, 9990, 10000) }))).toBe(10790)
   })
+  test("가격 순위: 가장 낮으면 오르고(같아도) 가장 높으면 내린다, 그 사이는 그대로", () => {
+    const rule: Rule = { kind: "priceRank", lowPct: 20, highPct: 10 }
+    expect(nextPrice(rule, 0, input({ prices: at(0, 8000, 10000) }))).toBe(9600)
+    expect(nextPrice(rule, 0, input({ prices: at(0, 12000, 10000) }))).toBe(10800)
+    expect(nextPrice(rule, 0, input())).toBe(12000) // 모두 같으면 가장 낮은 쪽이 먼저
+    expect(nextPrice(rule, 0, input({ prices: [11000, 12000, 9000, 10000, 10000, 10000, 10000, 10000] }))).toBe(11000)
+  })
+  test("따라잡기: 대상보다 낮으면 오르고, 같거나 높으면 내린다", () => {
+    const rule: Rule = { kind: "chase", target: 3, upPct: 10, downPct: 5 }
+    expect(nextPrice(rule, 0, input({ prices: at(3, 12000, 10000) }))).toBe(11000)
+    expect(nextPrice(rule, 0, input())).toBe(9500)
+  })
+  test("매도 금지: 아무도 안 팔면 퍼센트로 오르고, 한 주라도 팔리면 원 단위로 내린다", () => {
+    const rule: Rule = { kind: "noSell", pct: 10, won: 1200 }
+    expect(nextPrice(rule, 0, input({ buy: at(0, 5) }))).toBe(11000)
+    expect(nextPrice(rule, 0, input({ sell: at(0, 1) }))).toBe(8800)
+  })
+  test("거래량: 매수+매도가 기준 이상이면 오른다(사고팔기 반복도 센다)", () => {
+    const rule: Rule = { kind: "volume", min: 30, upPct: 15, downPct: 10 }
+    expect(nextPrice(rule, 0, input({ buy: at(0, 15), sell: at(0, 15) }))).toBe(11500)
+    expect(nextPrice(rule, 0, input({ buy: at(0, 15), sell: at(0, 14) }))).toBe(9000)
+  })
 })
 
 describe("nextPrices", () => {
@@ -151,8 +174,8 @@ describe("stageAt", () => {
   })
 })
 
-const NAMES = ["가람상사", "나래통신", "다솜식품", "라온건설", "마루제약", "바다해운", "사랑전자"]
-const TARGETED = new Set(["follow", "secret", "buyCompare", "sellPressure"])
+const NAMES = ["가람상사", "나래통신", "다솜식품", "라온건설", "마루제약", "바다해운", "사랑전자", "아라로봇"]
+const TARGETED = new Set(["follow", "secret", "buyCompare", "sellPressure", "chase"])
 const pctOk = (n: number) => Number.isInteger(n) && n >= 5 && n <= 25
 const wonOk = (n: number) => n >= 500 && n <= 2000 && n % 100 === 0
 
@@ -200,9 +223,41 @@ describe("generateMarket", () => {
             expect(rule.level >= 12000 && rule.level <= 20000 && rule.level % 1000 === 0).toBe(true)
             expect(pctOk(rule.downPct) && pctOk(rule.upPct)).toBe(true)
             break
+          case "priceRank":
+            expect(pctOk(rule.lowPct) && pctOk(rule.highPct)).toBe(true)
+            break
+          case "chase":
+            expect(pctOk(rule.upPct) && pctOk(rule.downPct)).toBe(true)
+            break
+          case "noSell":
+            expect(pctOk(rule.pct) && wonOk(rule.won)).toBe(true)
+            break
+          case "volume":
+            expect(rule.min).toBeGreaterThanOrEqual(12) // 6명 × 2
+            expect(rule.min).toBeLessThanOrEqual(30) // 6명 × 5
+            expect(pctOk(rule.upPct) && pctOk(rule.downPct)).toBe(true)
+            break
         }
       })
     }
+  })
+
+  test("비슷한 종류(같은 묶음)는 한 방에 2개까지, 다른 종목을 보는 규칙은 서로 다른 종목을 본다", () => {
+    const seen = new Set<string>()
+    for (let seed = 1; seed <= 300; seed++) {
+      const m = generateMarket(6, seeded(seed))
+      const families = new Map<string, number>()
+      for (const r of m.rules) {
+        seen.add(r.kind)
+        families.set(RULE_FAMILY[r.kind], (families.get(RULE_FAMILY[r.kind]) ?? 0) + 1)
+      }
+      for (const n of families.values()) expect(n).toBeLessThanOrEqual(2)
+      const targets = m.rules.flatMap((r, self) => ("target" in r && r.target !== self ? [r.target] : []))
+      expect(new Set(targets).size).toBe(targets.length)
+    }
+    // 새 틀을 포함해 모든 틀이 나온다
+    expect([...seen].sort()).toEqual(Object.keys(RULE_FAMILY).sort())
+    expect(Object.keys(RULE_FAMILY)).toHaveLength(13)
   })
 
   test("보유 총량 범위 구간은 참가자 수에 비례", () => {
@@ -239,6 +294,14 @@ describe("규칙 글", () => {
     )
     expect(fullRuleText(ruleSource({ kind: "holdChange", target: 2, perShare: 200, follow: false }, 0, NAMES))).toBe(
       "다솜식품의 보유 총량이 늘어난 만큼 1주당 -200원, 줄어든 만큼 1주당 +200원",
+    )
+    expect(fullRuleText(ruleSource({ kind: "priceRank", lowPct: 20, highPct: 15 }, 0, NAMES))).toBe("8종목 중 주가가 가장 낮으면 +20%, 가장 높으면 -15%")
+    expect(fullRuleText(ruleSource({ kind: "chase", target: 4, upPct: 12, downPct: 9 }, 0, NAMES))).toBe("주가가 마루제약보다 낮으면 +12%, 그렇지 않으면 -9%")
+    expect(fullRuleText(ruleSource({ kind: "noSell", pct: 10, won: 1200 }, 5, NAMES))).toBe(
+      "바다해운 주식을 아무도 팔지 않으면 +10%, 한 주라도 팔리면 -1,200원",
+    )
+    expect(fullRuleText(ruleSource({ kind: "volume", min: 30, upPct: 15, downPct: 10 }, 1, NAMES))).toBe(
+      "나래통신의 매수량과 매도량을 합친 거래량이 30주 이상이면 +15%, 그렇지 않으면 -10%",
     )
   })
 
@@ -295,7 +358,10 @@ describe("규칙 글", () => {
 
   test("처음에 가려진 칸 중 정보가 있는 칸이 규칙마다 하나 이상이다", () => {
     // 틀마다 늘 같은 낱말은 첫 공개 때 열리고(그 낱말만 가려서는 안 됨), 서로 부호만 다른 두 값은 함께 열린다
-    const CONSTANT = ["오른", "내린", "올랐으면", "늘어난", "시크릿이 걸려 있으면", "매수량", "매도량이 매수량보다 많으면"]
+    const CONSTANT = [
+      "오른", "내린", "올랐으면", "늘어난", "시크릿이 걸려 있으면", "매수량", "매도량이 매수량보다 많으면",
+      "낮으면", "높으면", "아무도 팔지 않으면", "한 주라도 팔리면", "매수량과 매도량을 합친 거래량",
+    ]
     const MIRRORS: Partial<Record<Rule["kind"], [number, number]>> = { follow: [4, 6], holdChange: [4, 6], holdRange: [5, 7] }
     for (let seed = 1; seed <= 300; seed++) {
       const m = generateMarket(6, seeded(seed))

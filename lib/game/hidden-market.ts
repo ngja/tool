@@ -45,6 +45,14 @@ export type Rule =
   | { kind: "sellPressure"; target: number; downPct: number; upPct: number }
   /** 자기 주가가 level 이상이면 −downPct, 아니면 +upPct */
   | { kind: "priceBand"; level: number; downPct: number; upPct: number }
+  /** 전체 종목 중 자기 주가가 가장 낮으면(같아도) +lowPct, 아니고 가장 높으면 −highPct, 그 사이면 그대로 */
+  | { kind: "priceRank"; lowPct: number; highPct: number }
+  /** 자기 주가가 target 보다 낮으면 +upPct, 같거나 높으면 −downPct (대상 가격을 따라간다) */
+  | { kind: "chase"; target: number; upPct: number; downPct: number }
+  /** 이번 라운드 자기 매도량이 0 이면 +pct, 한 주라도 팔리면 −won */
+  | { kind: "noSell"; pct: number; won: number }
+  /** 이번 라운드 자기 매수량 + 매도량이 min 이상이면 +upPct, 아니면 −downPct */
+  | { kind: "volume"; min: number; upPct: number; downPct: number }
 
 export type RuleKind = Rule["kind"]
 
@@ -110,6 +118,18 @@ function changeFor(rule: Rule, self: number, input: RoundInput): { pct?: number;
       return { pct: input.sell[rule.target] > input.buy[rule.target] ? -rule.downPct : rule.upPct }
     case "priceBand":
       return { pct: input.prices[self] >= rule.level ? -rule.downPct : rule.upPct }
+    case "priceRank": {
+      const others = input.prices.filter((_, j) => j !== self)
+      if (input.prices[self] <= Math.min(...others)) return { pct: rule.lowPct }
+      if (input.prices[self] >= Math.max(...others)) return { pct: -rule.highPct }
+      return {}
+    }
+    case "chase":
+      return { pct: input.prices[self] < input.prices[rule.target] ? rule.upPct : -rule.downPct }
+    case "noSell":
+      return input.sell[self] === 0 ? { pct: rule.pct } : { won: -rule.won }
+    case "volume":
+      return { pct: input.buy[self] + input.sell[self] >= rule.min ? rule.upPct : -rule.downPct }
   }
 }
 
@@ -156,7 +176,52 @@ export const PATTERN_SHAPES: { name: string; steps: number[] }[] = [
   { name: "번개", steps: [25, -10, -10] },
 ]
 
-const ALL_KINDS: RuleKind[] = ["breadth", "follow", "holdChange", "pattern", "secret", "buyCompare", "holdRange", "sellPressure", "priceBand"]
+/**
+ * 규칙 틀의 묶음: 비슷하게 움직이는 틀끼리. 한 방에 같은 묶음은 FAMILY_CAP 개까지만 넣는다
+ * (지난 변동 · 이번 라운드 매매량 · 보유 총량 · 가격 수준 · 라운드 순서 · 시크릿)
+ */
+export const RULE_FAMILY: Record<RuleKind, "move" | "volume" | "holdings" | "price" | "time" | "secret"> = {
+  breadth: "move",
+  follow: "move",
+  buyCompare: "volume",
+  sellPressure: "volume",
+  noSell: "volume",
+  volume: "volume",
+  holdChange: "holdings",
+  holdRange: "holdings",
+  priceBand: "price",
+  priceRank: "price",
+  chase: "price",
+  pattern: "time",
+  secret: "secret",
+}
+const FAMILY_CAP = 2
+const ALL_KINDS = Object.keys(RULE_FAMILY) as RuleKind[]
+
+/** 서로 다른 틀 n 개를 고른다: 같은 묶음은 FAMILY_CAP 개까지 */
+function pickKinds(n: number, random: () => number): RuleKind[] {
+  const count = new Map<string, number>()
+  const out: RuleKind[] = []
+  for (const kind of shuffle(ALL_KINDS, random)) {
+    const f = RULE_FAMILY[kind]
+    if ((count.get(f) ?? 0) >= FAMILY_CAP) continue
+    count.set(f, (count.get(f) ?? 0) + 1)
+    out.push(kind)
+    if (out.length === n) break
+  }
+  return out
+}
+
+/** 자기 자신을 가리키지 않는 무작위 순열: 종목 i 의 규칙이 볼 다른 종목은 perm[i] (서로 겹치지 않는다) */
+function derangement(n: number, random: () => number): number[] {
+  for (;;) {
+    const perm = shuffle(
+      Array.from({ length: n }, (_, i) => i),
+      random,
+    )
+    if (perm.every((t, i) => t !== i)) return perm
+  }
+}
 
 function shuffle<T>(items: T[], random: () => number): T[] {
   const a = [...items]
@@ -170,30 +235,25 @@ function shuffle<T>(items: T[], random: () => number): T[] {
 const intIn = (random: () => number, min: number, max: number, step = 1) =>
   min + step * Math.floor(random() * (Math.floor((max - min) / step) + 1))
 
-/** 자기 자신이 아닌 종목 */
-const otherThan = (self: number, random: () => number) => {
-  const t = intIn(random, 0, STOCK_COUNT - 2)
-  return t >= self ? t + 1 : t
-}
-
-function makeRule(kind: RuleKind, self: number, players: number, random: () => number): Rule {
+/** target: 이 규칙이 다른 종목을 볼 때 쓸 종목(자기 자신이 아니고 다른 규칙과 겹치지 않음) */
+function makeRule(kind: RuleKind, self: number, players: number, random: () => number, target: number): Rule {
   const pct = () => intIn(random, 5, 25)
   const won = () => intIn(random, 500, 2000, 100)
   switch (kind) {
     case "breadth":
       return { kind, up: intIn(random, 3, 5), upPct: pct(), down: intIn(random, 3, 5), downPct: pct() }
     case "follow":
-      return { kind, target: otherThan(self, random), pct: pct(), inverse: random() < 0.3 }
+      return { kind, target, pct: pct(), inverse: random() < 0.3 }
     case "holdChange":
-      return { kind, target: random() < 0.5 ? self : otherThan(self, random), perShare: intIn(random, 100, 300, 10), follow: random() < 0.3 }
+      return { kind, target: random() < 0.5 ? self : target, perShare: intIn(random, 100, 300, 10), follow: random() < 0.3 }
     case "pattern": {
       const shape = PATTERN_SHAPES[intIn(random, 0, PATTERN_SHAPES.length - 1)]
       return { kind, shape: shape.name, steps: [...shape.steps] }
     }
     case "secret":
-      return { kind, target: otherThan(self, random), pct: pct(), won: won() }
+      return { kind, target, pct: pct(), won: won() }
     case "buyCompare":
-      return { kind, target: otherThan(self, random), up: won(), down: won() }
+      return { kind, target, up: won(), down: won() }
     case "holdRange": {
       const n = Math.max(1, players)
       const min = Math.max(1, Math.round(n * (1 + random())))
@@ -201,9 +261,19 @@ function makeRule(kind: RuleKind, self: number, players: number, random: () => n
       return { kind, min, max, won: won() }
     }
     case "sellPressure":
-      return { kind, target: otherThan(self, random), downPct: pct(), upPct: pct() }
+      return { kind, target, downPct: pct(), upPct: pct() }
     case "priceBand":
       return { kind, level: intIn(random, 12000, 20000, 1000), downPct: pct(), upPct: pct() }
+    case "priceRank":
+      return { kind, lowPct: pct(), highPct: pct() }
+    case "chase":
+      return { kind, target, upPct: pct(), downPct: pct() }
+    case "noSell":
+      return { kind, pct: pct(), won: won() }
+    case "volume": {
+      const n = Math.max(1, players)
+      return { kind, min: Math.max(2, Math.round(n * (2 + 3 * random()))), upPct: pct(), downPct: pct() }
+    }
   }
 }
 
@@ -281,6 +351,23 @@ export function ruleSource(rule: Rule, self: number, companies: string[]): Piece
       return [slot(name(rule.target)), fixed("의 "), word("매도량이 매수량보다 많으면"), fixed(" "), slot(signedPct(-rule.downPct)), fixed(", 그렇지 않으면 "), slot(signedPct(rule.upPct))]
     case "priceBand":
       return [fixed("주가가 "), slot(signedWon(rule.level).slice(1)), fixed(" 이상이면 "), slot(signedPct(-rule.downPct)), fixed(", 그렇지 않으면 "), slot(signedPct(rule.upPct))]
+    case "priceRank":
+      return [
+        fixed(`${companies.length}종목 중 주가가 가장 `), word("낮으면"), fixed(" "), slot(signedPct(rule.lowPct)),
+        fixed(", 가장 "), word("높으면"), fixed(" "), slot(signedPct(-rule.highPct)),
+      ]
+    case "chase":
+      return [fixed("주가가 "), slot(name(rule.target)), fixed("보다 "), word("낮으면"), fixed(" "), slot(signedPct(rule.upPct)), fixed(", 그렇지 않으면 "), slot(signedPct(-rule.downPct))]
+    case "noSell":
+      return [
+        fixed(`${name(self)} 주식을 `), word("아무도 팔지 않으면"), fixed(" "), slot(signedPct(rule.pct)),
+        fixed(", "), word("한 주라도 팔리면"), fixed(" "), slot(signedWon(-rule.won)),
+      ]
+    case "volume":
+      return [
+        fixed(`${name(self)}의 `), word("매수량과 매도량을 합친 거래량"), fixed("이 "), slot(String(rule.min)), fixed("주 이상이면 "),
+        slot(signedPct(rule.upPct)), fixed(", 그렇지 않으면 "), slot(signedPct(-rule.downPct)),
+      ]
   }
 }
 
@@ -351,8 +438,9 @@ export function generateMarket(players: number, random: () => number = Math.rand
   const companies = shuffle(COMPANY_NAMES, random).slice(0, STOCK_COUNT)
   let rules: Rule[] = []
   for (let attempt = 0; attempt < 50; attempt++) {
-    const kinds = shuffle(ALL_KINDS, random).slice(0, STOCK_COUNT)
-    rules = kinds.map((kind, self) => makeRule(kind, self, players, random))
+    const kinds = pickKinds(STOCK_COUNT, random)
+    const targets = derangement(STOCK_COUNT, random)
+    rules = kinds.map((kind, self) => makeRule(kind, self, players, random, targets[self]))
     if (!broken(rules)) break
   }
   const sources = assignStages(
