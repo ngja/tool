@@ -1,8 +1,9 @@
 "use client"
 
-import { useEffect, useState, type ReactNode } from "react"
+import type { ReactNode } from "react"
 import { cn } from "@/lib/utils"
 import { flagName, flagPhaseAt, REGULAR_ROUNDS, type FlagConfig, type FlagPhase } from "@/lib/game/flag-memory"
+import { useRoundClock } from "../../_party/round-clock"
 import { FlagImage } from "./flag-image"
 
 /** 국기 판. 화면 높이에 맞춰 판 전체가 한눈에 들어오도록 폭을 줄인다 */
@@ -134,32 +135,6 @@ export function FlagFrame({
       </p>
     </div>
   )
-}
-
-/**
- * 서버 시각에 맞춘 라운드 진행. elapsedMs(문제를 낸 뒤 지난 시간, 서버 기준)로 기준 시각을 잡고 0.1초마다 장면을 고른다.
- * 응답 지연만큼 늦게 잡히므로, 같은 라운드에서 여러 번 받으면 가장 이른 기준 시각을 쓴다.
- */
-export function useRoundClock(roundId: string | null, elapsedMs: number | null): number | null {
-  const [anchor, setAnchor] = useState<{ id: string; at: number } | null>(null)
-  const [now, setNow] = useState(0)
-
-  useEffect(() => {
-    if (!roundId || elapsedMs === null) return
-    const at = Date.now() - elapsedMs
-    setAnchor((a) => (a && a.id === roundId && a.at <= at ? a : { id: roundId, at })) // eslint-disable-line react-hooks/set-state-in-effect -- 서버 시각 표본을 받을 때마다 기준 시각을 다듬는다
-  }, [roundId, elapsedMs])
-
-  useEffect(() => {
-    if (!roundId) return
-    const tick = () => setNow(Date.now())
-    tick()
-    const id = setInterval(tick, 100)
-    return () => clearInterval(id)
-  }, [roundId])
-
-  if (!anchor || anchor.id !== roundId || now === 0) return null
-  return now - anchor.at
 }
 
 /** 라운드 이름: "라운드 2 / 3" 또는 "연장전 1" */

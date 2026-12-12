@@ -76,6 +76,7 @@ const tools: Tool[] = [
   { title: "Cube Count", description: "큐브 세기 - 회전하는 큐브 더미의 개수 맞히기 게임 (온라인 방)", url: "/game/cube-count", category: "Game", icon: Gamepad2 },
   { title: "Rect Count", description: "네모세기 - 합이 타깃 넘버가 되는 직사각형 개수 맞히기 게임 (온라인 방)", url: "/game/rect-count", category: "Game", icon: Gamepad2 },
   { title: "Flag Memory", description: "만국기 - 1초씩 지나가는 국기를 외워 더 많은 국기 사이에서 골라내는 기억력 게임", url: "/game/flags", category: "Game", icon: Gamepad2 },
+  { title: "Memory Poker", description: "기억 포커 - 16장을 20초 동안 외워 공유 카드와 가장 강한 족보를 만드는 기억력 게임 (온라인 방)", url: "/game/memory-poker", category: "Game", icon: Gamepad2 },
 ]
 
 export function SearchProvider({ children }: { children: React.ReactNode }) {

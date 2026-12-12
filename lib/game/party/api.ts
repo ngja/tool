@@ -106,6 +106,9 @@ export function partyApi(role: BuzzerRole) {
         p_stage_no: round.stageNo,
         p_participants: round.participants,
       }),
+    openPokerRound: (code: string, round: { board: string[]; shared: string[] }) =>
+      call<void>("party_open_poker_round", { p_code: code, p_board: round.board, p_shared: round.shared }),
+    /** 만국기: 국기 코드, 기억 포커: 자리 번호(문자열) 두 개 */
     submitPicks: (roundId: string, picks: string[]) => call<SubmitPicksResult>("party_submit_picks", { p_round_id: roundId, p_picks: picks }),
     reveal: (code: string) => call<void>("party_reveal", { p_code: code }),
     resetScores: (code: string) => call<void>("party_reset_scores", { p_code: code }),

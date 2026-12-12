@@ -23,7 +23,8 @@ import type { FlagPuzzle, PartyParticipant } from "@/lib/game/party/types"
 import { CopyRow } from "../../_party/copy-row"
 import { FlagGrid, FlagTimeline, PickCell, RevealCell, stageLabel } from "./flag-board"
 import { preloadFlags } from "./flag-image"
-import { configOf, FLAG_BASE_PATH, FLAG_TIME_LIMITS, FlagScoreTable, matchOutcome, useReached } from "./online-shared"
+import { useReached } from "../../_party/round-clock"
+import { configOf, FLAG_BASE_PATH, FLAG_TIME_LIMITS, FlagScoreTable, matchOutcome } from "./online-shared"
 
 function Message({ text }: { text: string }) {
   return (

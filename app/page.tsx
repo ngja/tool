@@ -207,6 +207,11 @@ const categories: Category[] = [
         description: "만국기 - 지나간 국기를 외워 골라내는 기억력 게임",
         url: "/game/flags",
       },
+      {
+        title: "Memory Poker",
+        description: "기억 포커 - 16장을 외워 가장 강한 족보 만들기",
+        url: "/game/memory-poker",
+      },
     ],
   },
 ]

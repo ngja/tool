@@ -10,6 +10,7 @@ import { cn } from "@/lib/utils"
 import { triggerRandomConfetti } from "@/lib/utils/confetti"
 import { useRoomEvents, useWakeLock } from "@/lib/buzzer/hooks"
 import { describePartyError, partyApi, partyErrorCode } from "@/lib/game/party/api"
+import { startPickFetch } from "@/lib/game/party/pick-fetch"
 import type { FlagPuzzle, PartyEvent, PartyMyView, PartyRound } from "@/lib/game/party/types"
 import { NameDialog, PARTY_NAME_KEY } from "../../_party/name-dialog"
 import { FlagGrid, FlagTimeline, PickCell, RevealCell, stageLabel } from "./flag-board"
@@ -93,12 +94,14 @@ export function FlagParticipantPage({ code: rawCode }: { code: string }) {
   const puzzle = (round?.puzzle ?? null) as FlagPuzzle | null
   const playing = !!round && !round.revealed
 
-  // 고르기 시간이 되면 판을 받으러 간다(사람마다 조금씩 흩어서)
+  // 고르기 시간이 되면 판을 받으러 간다(사람마다 조금씩 흩어서, 받을 때까지 다시 시도)
+  const pickMs = playing && round ? round.pick_ms : null
+  const roundId = round?.id
+  const hasGrid = !!puzzle?.grid
   useEffect(() => {
-    if (!playing || !round || round.pick_ms === null || puzzle?.grid) return
-    const id = setTimeout(() => void refresh(), Math.max(0, round.pick_ms) + 150 + Math.random() * 350)
-    return () => clearTimeout(id)
-  }, [playing, round, puzzle?.grid, refresh])
+    if (pickMs === null || hasGrid) return
+    return startPickFetch(pickMs, () => void refresh())
+  }, [roundId, pickMs, hasGrid, refresh])
 
   // 국기 그림을 미리 받아 둔다
   useEffect(() => {

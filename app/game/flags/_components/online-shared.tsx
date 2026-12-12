@@ -1,6 +1,5 @@
 "use client"
 
-import { useEffect, useState } from "react"
 import { Badge } from "@/components/ui/badge"
 import { cn } from "@/lib/utils"
 import { FLAG_DIFFICULTIES, nextStage, REGULAR_ROUNDS, type FlagConfig, type FlagDifficulty, type NextStage, type PlayedRound } from "@/lib/game/flag-memory"
@@ -20,21 +19,6 @@ export function toPlayed(history: PartyHistoryRound[] | null | undefined, ids: s
 /** 지금 경기의 다음 할 일(다음 라운드 / 연장전 / 끝) */
 export function matchOutcome(history: PartyHistoryRound[] | null | undefined, ids: string[]): NextStage {
   return nextStage(ids, toPlayed(history, ids))
-}
-
-/** 같은 key 에서 ms 뒤(서버 기준 남은 시간)에 true 가 된다. 이미 지났으면 바로 true */
-export function useReached(key: string | null, ms: number | null | undefined): boolean {
-  const [reached, setReached] = useState<string | null>(null)
-  useEffect(() => {
-    if (!key || ms === null || ms === undefined) return
-    if (ms <= 0) {
-      setReached(key) // eslint-disable-line react-hooks/set-state-in-effect -- 이미 지난 시각이면 바로 표시
-      return
-    }
-    const id = setTimeout(() => setReached(key), ms)
-    return () => clearTimeout(id)
-  }, [key, ms])
-  return !!key && reached === key
 }
 
 /** 라운드별 점수표. 정규 3라운드 + 연장전, 합계(정규만), 탈락자 표시 */

@@ -179,6 +179,10 @@ const items: MenuItem[] = [
         title: "Flag Memory",
         url: "/game/flags",
       },
+      {
+        title: "Memory Poker",
+        url: "/game/memory-poker",
+      },
     ],
   },
 ]
