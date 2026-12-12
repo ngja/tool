@@ -85,3 +85,8 @@ export function priceChart(points: { round: number; price: number | null }[], ro
   }
 }
 
+/** 이전 라운드 대비 순위 변동. 비교할 이전 순위가 없으면 그대로(same)로 본다 */
+export function rankMove(prev: number | null, rank: number): { dir: "up" | "down" | "same"; n: number } {
+  if (prev === null || prev === rank) return { dir: "same", n: 0 }
+  return prev > rank ? { dir: "up", n: prev - rank } : { dir: "down", n: rank - prev }
+}

@@ -18,7 +18,7 @@ type Board = {
   history: { round: number; prices: (number | null)[] }[]
   stats: { round: number; buy: (number | null)[]; sell: (number | null)[]; hold: (number | null)[] }[]
   hidden: boolean[]
-  standings: { id: string; name: string; rank: number; assets: number | null }[]
+  standings: { id: string; name: string; rank: number; assets: number | null; prev_rank: number | null }[]
   final: boolean
 }
 type BoardView = { changed: true; version: number; board: Board }
@@ -252,6 +252,22 @@ describe("숨은 규칙 거래소", () => {
     expect(b.hidden).toHaveLength(N)
     expect(b.stats[0].hold).toEqual([...Array(N - 1).fill(0), 1])
     expect(priceAt(b, 2)).toEqual(flat(12000))
+  })
+
+  test("순위에 이전 라운드 순위가 함께 온다(첫 정산 전·후에는 null)", async () => {
+    const f = await room(2)
+    await start(f)
+    const rankOf = (b: Board, name: string) => b.standings.find((s) => s.name === name)!
+    expect(rankOf(await board(f), "S1").prev_rank).toBeNull()
+    await trade(f.players[0], f.code, 0, 1)
+    await settle(f, 1, flat(20000)) // S1 110,000 → 1위, S2 100,000 → 2위
+    let b = await board(f)
+    expect(rankOf(b, "S1")).toMatchObject({ rank: 1, prev_rank: null })
+    expect(rankOf(b, "S2")).toMatchObject({ rank: 2, prev_rank: null })
+    await settle(f, 2, flat(100)) // S1 90,100 → 2위, S2 → 1위
+    b = await board(f)
+    expect(rankOf(b, "S1")).toMatchObject({ rank: 2, prev_rank: 1 })
+    expect(rankOf(b, "S2")).toMatchObject({ rank: 1, prev_rank: 2 })
   })
 
   test("내보낸 참가자는 순위에서 빠지고 보유는 보유 총량에 남는다", async () => {

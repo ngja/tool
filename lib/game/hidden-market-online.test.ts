@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest"
 import { nextPrices, type Rule } from "./hidden-market"
 import { STOCK_COUNT } from "./hidden-market"
-import { changeOf, cooldownLeft, MAX_TRADE_QTY, maxBuy, priceChart, runSettlement, toRoundInput } from "./hidden-market-online"
+import { changeOf, cooldownLeft, MAX_TRADE_QTY, maxBuy, priceChart, rankMove, runSettlement, toRoundInput } from "./hidden-market-online"
 import type { MarketSettleInput } from "./party/types"
 
 const flat = (p: number) => Array(STOCK_COUNT).fill(p)
@@ -138,6 +138,15 @@ describe("priceChart", () => {
     expect(c.low).toBe(3)
     expect(priceChart(pts(10000, 10000), 8)).toMatchObject({ high: null, low: null })
     expect(priceChart(pts(10000), 8)).toMatchObject({ high: null, low: null })
+  })
+})
+
+describe("rankMove", () => {
+  test("이전 순위와 비교: 오르면 up, 내리면 down, 그대로거나 비교할 수 없으면 same", () => {
+    expect(rankMove(3, 1)).toEqual({ dir: "up", n: 2 })
+    expect(rankMove(1, 4)).toEqual({ dir: "down", n: 3 })
+    expect(rankMove(2, 2)).toEqual({ dir: "same", n: 0 })
+    expect(rankMove(null, 2)).toEqual({ dir: "same", n: 0 })
   })
 })
 

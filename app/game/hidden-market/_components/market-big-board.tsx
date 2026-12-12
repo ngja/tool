@@ -4,7 +4,7 @@ import { useState, type ReactNode } from "react"
 import { QRCodeSVG } from "qrcode.react"
 import { Lock } from "lucide-react"
 import { cn } from "@/lib/utils"
-import { changeOf, priceChart, type ChartDot } from "@/lib/game/hidden-market-online"
+import { changeOf, priceChart, rankMove, type ChartDot } from "@/lib/game/hidden-market-online"
 import { useRemainingSeconds } from "@/lib/game/party/hooks"
 import type { MarketBoard } from "@/lib/game/party/types"
 import { currentPrices, formatWon, nextRevealRound, RuleText } from "./market-online"
@@ -110,7 +110,8 @@ export function MarketBigBoard({ board, code, joinUrl, corner }: { board: Market
                 {board.standings.map((s) => (
                   <li key={s.id} className="flex items-baseline justify-between gap-3 text-xl lg:text-2xl">
                     <span className="min-w-0 truncate">
-                      <span className="mr-2 inline-block min-w-12 tabular-nums text-white/60">{s.rank}위</span>
+                      <span className="mr-1 inline-block min-w-12 tabular-nums text-white/60">{s.rank}위</span>
+                      <RankMove prev={s.prev_rank} rank={s.rank} />
                       {s.name}
                     </span>
                     <span className="shrink-0 font-mono tabular-nums">{s.assets === null ? "비공개" : formatWon(s.assets)}</span>
@@ -243,6 +244,22 @@ function Extreme({ dot, above = false }: { dot: ChartDot; above?: boolean }) {
       style={{ left: `${dot.x}%`, top: `${dot.y}%` }}
     >
       {dot.price?.toLocaleString("ko-KR")}
+    </span>
+  )
+}
+
+/** 이전 라운드 대비 순위 변동: ▲n(빨강) / ▼n(파랑) / -(그대로·비교 불가) */
+function RankMove({ prev, rank }: { prev: number | null; rank: number }) {
+  const m = rankMove(prev, rank)
+  return (
+    <span
+      className={cn(
+        "mr-2 inline-block min-w-10 text-base tabular-nums lg:text-lg",
+        m.dir === "up" ? "text-red-400" : m.dir === "down" ? "text-sky-400" : "text-white/40",
+      )}
+      aria-label={m.dir === "up" ? `${m.n}계단 오름` : m.dir === "down" ? `${m.n}계단 내림` : "변동 없음"}
+    >
+      {m.dir === "up" ? `▲${m.n}` : m.dir === "down" ? `▼${m.n}` : "-"}
     </span>
   )
 }

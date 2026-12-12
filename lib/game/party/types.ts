@@ -197,7 +197,8 @@ export type MarketBoard = {
   /** 현재 라운드에 시크릿으로 가려진 종목 */
   hidden: boolean[]
   /** 순위(내보낸 참가자 제외). 시크릿 라운드에는 assets 가 null */
-  standings: { id: string; name: string; rank: number; assets: number | null }[]
+  /** prev_rank: 바로 전 정산의 순위(정산이 두 번 이상 있어야 나옴) */
+  standings: { id: string; name: string; rank: number; assets: number | null; prev_rank: number | null }[]
   participants: { id: string; name: string }[]
   final: boolean
 }
