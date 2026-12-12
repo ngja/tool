@@ -162,7 +162,7 @@ describe("숨은 규칙 거래소", () => {
     for (const round of [2, 3]) {
       const b = await board(f)
       expect(b.round).toBe(round)
-      expect(b.hidden).toEqual([false, false, true, false, false, false, false])
+      expect(b.hidden).toEqual(flat(0).map((_, i) => i === 2))
       expect(priceAt(b, round)[2]).toBeNull()
       expect(priceAt(b, round)[0]).not.toBeNull()
       for (const s of b.standings) {
