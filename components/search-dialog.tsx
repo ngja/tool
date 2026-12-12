@@ -74,6 +74,7 @@ const tools: Tool[] = [
 
   // Game
   { title: "Cube Count", description: "큐브 세기 - 회전하는 큐브 더미의 개수 맞히기 게임 (온라인 방)", url: "/game/cube-count", category: "Game", icon: Gamepad2 },
+  { title: "Rect Count", description: "네모세기 - 합이 타깃 넘버가 되는 직사각형 개수 맞히기 게임 (온라인 방)", url: "/game/rect-count", category: "Game", icon: Gamepad2 },
 ]
 
 export function SearchProvider({ children }: { children: React.ReactNode }) {

@@ -171,6 +171,10 @@ const items: MenuItem[] = [
         title: "Cube Count",
         url: "/game/cube-count",
       },
+      {
+        title: "Rect Count",
+        url: "/game/rect-count",
+      },
     ],
   },
 ]

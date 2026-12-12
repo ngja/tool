@@ -6,11 +6,12 @@ import { ArrowRight, Wifi } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
-import { cubeApi, describeCubeError } from "@/lib/game/cube-online/api"
-import { normalizeCubeRoomCode } from "@/lib/game/cube-online/logic"
+import { describePartyError, partyApi } from "@/lib/game/party/api"
+import { normalizePartyRoomCode } from "@/lib/game/party/logic"
+import type { PartyGameId } from "@/lib/game/party/types"
 
 /** 온라인 방 만들기 / 방 코드로 참여 */
-export function OnlineCard() {
+export function OnlineCard({ game, basePath }: { game: PartyGameId; basePath: string }) {
   const router = useRouter()
   const [creating, setCreating] = useState(false)
   const [createError, setCreateError] = useState("")
@@ -21,22 +22,22 @@ export function OnlineCard() {
     setCreating(true)
     setCreateError("")
     try {
-      const room = await cubeApi("host").createRoom()
-      router.push(`/game/cube-count/${room.code}/host`)
+      const room = await partyApi("host").createRoom(game)
+      router.push(`${basePath}/${room.code}/host`)
     } catch (e) {
-      setCreateError(describeCubeError(e))
+      setCreateError(describePartyError(e))
       setCreating(false)
     }
   }
 
   const join = (e: React.FormEvent) => {
     e.preventDefault()
-    const code = normalizeCubeRoomCode(codeInput)
+    const code = normalizePartyRoomCode(codeInput)
     if (!code) {
       setJoinError("올바른 방 코드가 아닙니다")
       return
     }
-    router.push(`/game/cube-count/${code}`)
+    router.push(`${basePath}/${code}`)
   }
 
   return (

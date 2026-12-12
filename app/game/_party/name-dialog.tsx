@@ -5,10 +5,12 @@ import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 
-export const CUBE_NAME_KEY = "cube-count-name"
+/** 마지막으로 쓴 이름(게임끼리 같이 쓴다) */
+export const PARTY_NAME_KEY = "party-game-name"
 
 type Props = {
   open: boolean
+  gameName: string
   defaultName: string
   error: string
   pending: boolean
@@ -16,14 +18,14 @@ type Props = {
 }
 
 /** 참여자 이름 입력 (닫기 버튼 없음: 이름을 정해야 입장할 수 있다) */
-export function NameDialog({ open, defaultName, error, pending, onSubmit }: Props) {
+export function NameDialog({ open, gameName, defaultName, error, pending, onSubmit }: Props) {
   const [name, setName] = useState(defaultName)
 
   return (
     <Dialog open={open}>
       <DialogContent className="sm:max-w-md" showCloseButton={false}>
         <DialogHeader>
-          <DialogTitle>큐브 세기 방에 입장</DialogTitle>
+          <DialogTitle>{gameName} 방에 입장</DialogTitle>
           <DialogDescription>진행자 화면과 결과에 표시될 이름을 입력하세요. (1~20자)</DialogDescription>
         </DialogHeader>
         <form
