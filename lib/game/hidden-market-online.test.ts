@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest"
 import { nextPrices, type Rule } from "./hidden-market"
-import { changeOf, cooldownLeft, maxBuy, runSettlement, toRoundInput } from "./hidden-market-online"
+import { changeOf, cooldownLeft, MAX_TRADE_QTY, maxBuy, runSettlement, toRoundInput } from "./hidden-market-online"
 import type { MarketSettleInput } from "./party/types"
 
 const flat = (p: number) => Array(7).fill(p)
@@ -99,5 +99,9 @@ describe("cooldownLeft / maxBuy", () => {
     expect(maxBuy(100000, 10000)).toBe(10)
     expect(maxBuy(9999, 10000)).toBe(0)
     expect(maxBuy(100000, 0)).toBe(0)
+  })
+  test("한 번에 거래할 수 있는 수량은 서버 한도(1,000,000주)까지", () => {
+    expect(MAX_TRADE_QTY).toBe(1_000_000)
+    expect(maxBuy(1_000_000_000, 100)).toBe(MAX_TRADE_QTY)
   })
 })

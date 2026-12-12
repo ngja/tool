@@ -11,7 +11,7 @@ import { Input } from "@/components/ui/input"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { cn } from "@/lib/utils"
 import { useRoomEvents, useWakeLock } from "@/lib/buzzer/hooks"
-import { cooldownLeft, MARKET_BASE_PATH, maxBuy } from "@/lib/game/hidden-market-online"
+import { cooldownLeft, MARKET_BASE_PATH, MAX_TRADE_QTY, maxBuy } from "@/lib/game/hidden-market-online"
 import { describePartyError, isGoneError, partyApi, partyErrorCode } from "@/lib/game/party/api"
 import { useRemainingSeconds } from "@/lib/game/party/hooks"
 import type { MarketBoard, MarketMyView, PartyEvent, TradeResult } from "@/lib/game/party/types"
@@ -390,11 +390,14 @@ function Trading({
                 <Input
                   inputMode="numeric"
                   value={qtyText}
-                  onChange={(e) => setQtyText(e.target.value.replace(/[^0-9]/g, "").slice(0, 7))}
+                  onChange={(e) => {
+                    const digits = e.target.value.replace(/[^0-9]/g, "").slice(0, 7)
+                    setQtyText(digits === "" ? "" : String(Math.min(MAX_TRADE_QTY, Number(digits))))
+                  }}
                   className="w-20 text-center font-mono"
                   aria-label="수량"
                 />
-                <Button size="icon" variant="outline" aria-label="1주 늘리기" onClick={() => setQtyText(String(qty + 1))}>
+                <Button size="icon" variant="outline" aria-label="1주 늘리기" onClick={() => setQtyText(String(Math.min(MAX_TRADE_QTY, qty + 1)))}>
                   <Plus />
                 </Button>
                 <span className="text-sm text-muted-foreground">주</span>
@@ -405,8 +408,8 @@ function Trading({
                     살 수 있는 만큼({canMaxBuy})
                   </Button>
                 )}
-                <Button size="sm" variant="secondary" disabled={holding === 0} onClick={() => setQtyText(String(holding))}>
-                  가진 만큼({holding})
+                <Button size="sm" variant="secondary" disabled={holding === 0} onClick={() => setQtyText(String(Math.min(MAX_TRADE_QTY, holding)))}>
+                  가진 만큼({Math.min(MAX_TRADE_QTY, holding)})
                 </Button>
               </div>
               <div className="grid grid-cols-2 gap-2">

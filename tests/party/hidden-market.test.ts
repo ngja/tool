@@ -126,7 +126,9 @@ describe("숨은 규칙 거래소", () => {
     const b = await board(f)
     expect(b.round).toBe(2)
     expect(priceAt(b, 2)).toEqual(flat(11000))
-    await expect(rpc(f.host, "stock_settle_round", { p_code: f.code, p_round: 2, p_prices: [1, 2, 3] })).rejects.toThrow()
+    // 가격 검사는 마감 뒤에야 닿는다(마감 전이면 too_early 가 먼저)
+    await close(f, 2)
+    await expect(rpc(f.host, "stock_settle_round", { p_code: f.code, p_round: 2, p_prices: [1, 2, 3] })).rejects.toThrow("invalid_puzzle")
   })
 
   test("숨은 정보는 응답에 없다(규칙 원본, 아직 안 열린 단계 글)", async () => {

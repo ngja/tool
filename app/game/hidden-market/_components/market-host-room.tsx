@@ -13,7 +13,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Label } from "@/components/ui/label"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { cn } from "@/lib/utils"
-import { usePolling } from "@/lib/buzzer/hooks"
+import { usePolling, useWakeLock } from "@/lib/buzzer/hooks"
 import { broadcastCooldownLeft } from "@/lib/buzzer/logic"
 import { generateMarket, ROUND_OPTIONS, ROUND_SECS_OPTIONS } from "@/lib/game/hidden-market"
 import { MARKET_BASE_PATH, runSettlement } from "@/lib/game/hidden-market-online"
@@ -128,19 +128,25 @@ function MarketHostRoom({ code }: { code: string }) {
 
   // 라운드 정산: 시간이 다 됐거나(화면을 다시 열었을 때 이미 지났어도) "지금 넘기기"를 누르면. 라운드마다 한 번
   const settledRef = useRef<number | null>(null)
-  const [settleError, setSettleError] = useState("")
+  const [settleFailure, setSettleFailure] = useState<{ round: number; message: string } | null>(null)
   const [settling, setSettling] = useState(false)
   const settle = useCallback(
     async (round: number) => {
       if (!rules) return
       settledRef.current = round // 실제로 요청할 때 남긴다
       setSettling(true)
-      setSettleError("")
+      setSettleFailure(null)
       try {
         await runSettlement(api, code, round, rules)
       } catch (e) {
         // 다른 탭·기기가 이미 정산해 라운드가 넘어갔으면(invalid_settings) 새로 불러오기만 한다
-        if (partyErrorCode(e) !== "invalid_settings") setSettleError(describePartyError(e))
+        if (partyErrorCode(e) !== "invalid_settings") {
+          setSettleFailure({ round, message: describePartyError(e) })
+          // 5초 뒤 다음 새로 고침 때 저절로 다시 시도한다(실패가 남아 있으면 "다시 정산"으로 바로 할 수도 있다)
+          setTimeout(() => {
+            if (settledRef.current === round) settledRef.current = null
+          }, 5000)
+        }
       } finally {
         setSettling(false)
         refresh()
@@ -153,6 +159,16 @@ function MarketHostRoom({ code }: { code: string }) {
     if (!due || !rules || settledRef.current === round) return
     void settle(round)
   }, [due, rules, round, settle])
+  // 지난 라운드의 실패(응답만 잃고 서버는 정산한 경우 등)는 보이지 않게: 그 버튼이 새 라운드를 바로 끝내지 않도록
+  const settleError = settleFailure && settleFailure.round === round ? settleFailure.message : ""
+
+  // 라운드는 이 화면이 넘긴다: 게임 중에는 화면이 꺼지지 않게 하고, 탭으로 돌아오면 바로 새로 불러 밀린 정산을 한다
+  useWakeLock(playing)
+  useEffect(() => {
+    const onVisible = () => document.visibilityState === "visible" && refresh()
+    document.addEventListener("visibilitychange", onVisible)
+    return () => document.removeEventListener("visibilitychange", onVisible)
+  }, [refresh])
 
   const errorCode = partyErrorCode(error)
   if (claimError || isFatalPartyError(errorCode) || errorCode === "invalid_game") {
@@ -218,6 +234,7 @@ function MarketHostRoom({ code }: { code: string }) {
                 </span>
                 <span className="ml-3 font-mono tabular-nums">{due || settling ? "정산 중…" : seconds !== null ? `${formatClock(seconds)} 남음` : ""}</span>
                 <span className="ml-3 text-muted-foreground">{next ? `다음 규칙 공개 ${next}라운드` : "모든 규칙 공개됨"}</span>
+                <span className="mt-1 block text-xs text-muted-foreground">라운드는 이 화면이 넘겨요. 게임이 끝날 때까지 이 화면을 켜 두세요.</span>
               </span>
             )}
             {board.status === "ended" && <span className="text-sm font-semibold">게임이 끝났어요</span>}

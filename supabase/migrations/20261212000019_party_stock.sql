@@ -58,9 +58,9 @@ create index stock_trades_room_round_idx on public.stock_trades (room_id, round)
 create table public.stock_round_stats (
   room_id uuid not null references public.party_rooms (id) on delete cascade,
   round int not null,
-  buy int[] not null,
-  sell int[] not null,
-  hold int[] not null,
+  buy bigint[] not null,
+  sell bigint[] not null,
+  hold bigint[] not null,
   primary key (room_id, round)
 );
 
@@ -125,13 +125,18 @@ begin
 end;
 $$;
 
--- 게임이 시작된 방에는 새 참가자를 받지 않는다(이미 참가한 사람의 재접속은 insert 가 아니라서 그대로 된다)
+-- 게임이 시작된 방에는 새 참가자를 받지 않는다(이미 참가한 사람의 재접속은 insert 가 아니라서 그대로 된다).
+-- 게임 행을 for share 로 잡는다: stock_start 와 동시에 들어오면 시작이 끝날 때까지 기다렸다가 바뀐 상태를 본다
+-- (그러지 않으면 계좌 없이 참가자만 생길 수 있다). 상태를 where 에 넣으면 잠그기 전에 걸러져 기다리지 않으니 따로 비교한다
 create or replace function public._stock_block_late_join()
 returns trigger
 language plpgsql security definer set search_path = public, extensions
 as $$
+declare
+  v_status text;
 begin
-  if exists (select 1 from public.stock_games g where g.room_id = new.room_id and g.status <> 'lobby') then
+  select g.status into v_status from public.stock_games g where g.room_id = new.room_id for share;
+  if v_status is not null and v_status <> 'lobby' then
     raise exception using message = 'game_started';
   end if;
   return new;
@@ -227,8 +232,8 @@ as $$
   end;
 $$;
 
--- 종목별 값(1..7) → jsonb 배열, 라운드 p_round 에 가려진 종목은 null(p_all 이면 모두 공개)
-create or replace function public._stock_mask(p_vals int[], p_room_id uuid, p_round int, p_all boolean)
+-- 종목별 값(1..7, 가격 int[] 도 그대로 받는다) → jsonb 배열, 라운드 p_round 에 가려진 종목은 null(p_all 이면 모두 공개)
+create or replace function public._stock_mask(p_vals bigint[], p_room_id uuid, p_round int, p_all boolean)
 returns jsonb
 language sql stable security definer set search_path = public, extensions
 as $$
@@ -245,21 +250,22 @@ as $$
   select p_cash + coalesce((select sum(p_holdings[s]::bigint * p_prices[s]) from generate_series(1, 7) s), 0)::bigint;
 $$;
 
+-- 매수·매도량과 보유 총량은 모든 참가자를 합한 값이라 int 를 넘을 수 있다
 create or replace function public._stock_volume(p_room_id uuid, p_round int, p_side text)
-returns int[]
+returns bigint[]
 language sql stable security definer set search_path = public, extensions
 as $$
   select array_agg(coalesce((
     select sum(t.qty) from public.stock_trades t
-    where t.room_id = p_room_id and t.round = p_round and t.stock = s and t.side = p_side), 0)::int order by s)
+    where t.room_id = p_room_id and t.round = p_round and t.stock = s and t.side = p_side), 0)::bigint order by s)
   from generate_series(0, 6) s;
 $$;
 
 create or replace function public._stock_hold(p_room_id uuid)
-returns int[]
+returns bigint[]
 language sql stable security definer set search_path = public, extensions
 as $$
-  select array_agg(coalesce((select sum(a.holdings[s + 1]) from public.stock_accounts a where a.room_id = p_room_id), 0)::int order by s)
+  select array_agg(coalesce((select sum(a.holdings[s + 1]) from public.stock_accounts a where a.room_id = p_room_id), 0)::bigint order by s)
   from generate_series(0, 6) s;
 $$;
 
@@ -708,7 +714,7 @@ $$;
 
 revoke all on function public._stock_block_late_join(), public._stock_reveal_rounds(int), public._stock_game(uuid),
   public._stock_hidden(uuid, int, int), public._stock_hidden_arr(uuid, int), public._stock_stage(public.stock_games),
-  public._stock_mask(int[], uuid, int, boolean), public._stock_value(bigint, int[], int[]), public._stock_volume(uuid, int, text),
+  public._stock_mask(bigint[], uuid, int, boolean), public._stock_value(bigint, int[], int[]), public._stock_volume(uuid, int, text),
   public._stock_hold(uuid), public._stock_current_prices(uuid), public._stock_board(public.party_rooms, public.stock_games)
   from public, anon, authenticated;
 revoke all on function public.stock_configure(text, int, int), public.stock_start(text, text[], jsonb, jsonb),

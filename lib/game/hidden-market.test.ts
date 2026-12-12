@@ -286,6 +286,28 @@ describe("규칙 글", () => {
     }
   })
 
+  test("처음에 가려진 칸 중 정보가 있는 칸이 규칙마다 하나 이상이다", () => {
+    // 틀마다 늘 같은 낱말은 빈칸이 되지 않고, 서로 부호만 다른 두 값은 함께 열린다
+    const CONSTANT = ["오른", "내린", "올랐으면", "늘어난", "시크릿이 걸려 있으면", "매수량", "매도량이 매수량보다 많으면"]
+    const MIRRORS: Partial<Record<Rule["kind"], [number, number]>> = { follow: [4, 6], holdChange: [4, 6], holdRange: [5, 7] }
+    for (let seed = 1; seed <= 300; seed++) {
+      const m = generateMarket(6, seeded(seed))
+      m.rules.forEach((rule, i) => {
+        const full = m.ruleTexts[4][i]
+        for (let s = 0; s <= 4; s++) {
+          const segs = m.ruleTexts[s][i]
+          segs.forEach((seg, k) => {
+            if (CONSTANT.includes(full[k].t)) expect(seg.k).toBeUndefined()
+          })
+          const pair = MIRRORS[rule.kind]
+          if (pair) expect(!!segs[pair[0]].k).toBe(!!segs[pair[1]].k)
+        }
+        const hidden = m.ruleTexts[0][i].flatMap((seg, k) => (seg.k ? [full[k].t] : []))
+        expect(hidden.some((t) => !CONSTANT.includes(t))).toBe(true)
+      })
+    }
+  })
+
   test("그래프 모양 규칙은 마지막 단계에 변동 수열을 보여 준다", () => {
     const rule: Rule = { kind: "pattern", shape: "산", steps: [20, -10, -10] }
     const pieces = ruleSource(rule, 0, NAMES)

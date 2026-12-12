@@ -45,6 +45,9 @@ export function cooldownLeft(lastOkAt: number | null, now: number): number {
 }
 
 /** 현금으로 살 수 있는 최대 수량 */
+/** 한 번 거래의 수량 한도(서버 stock_trade 와 같음) */
+export const MAX_TRADE_QTY = 1_000_000
+
 export function maxBuy(cash: number, price: number): number {
-  return price > 0 ? Math.floor(cash / price) : 0
+  return price > 0 ? Math.min(MAX_TRADE_QTY, Math.floor(cash / price)) : 0
 }
