@@ -183,6 +183,10 @@ const items: MenuItem[] = [
         title: "Memory Poker",
         url: "/game/memory-poker",
       },
+      {
+        title: "Hidden Market",
+        url: "/game/hidden-market",
+      },
     ],
   },
 ]

@@ -212,6 +212,11 @@ const categories: Category[] = [
         description: "기억 포커 - 16장을 외워 가장 강한 족보 만들기",
         url: "/game/memory-poker",
       },
+      {
+        title: "Hidden Market",
+        description: "숨은 규칙 거래소 - 주가의 숨은 규칙을 추리해 가장 큰 자산 만들기",
+        url: "/game/hidden-market",
+      },
     ],
   },
 ]
