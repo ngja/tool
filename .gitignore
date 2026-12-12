@@ -2,6 +2,9 @@
 
 # dependencies
 /node_modules
+# 이 프로젝트는 npm(package-lock.json)을 쓴다
+pnpm-lock.yaml
+yarn.lock
 /.pnp
 .pnp.*
 .yarn/*
