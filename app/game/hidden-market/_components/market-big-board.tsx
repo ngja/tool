@@ -24,7 +24,7 @@ export function MarketBigBoard({ board, code, joinUrl, corner }: { board: Market
   const stat = board.stats[board.stats.length - 1]
 
   return (
-    <div className="fixed inset-0 z-[60] flex flex-col gap-4 overflow-y-auto bg-[#0b1220] p-4 text-white lg:flex-row lg:overflow-hidden">
+    <div className="fixed inset-0 z-[60] flex flex-col gap-3 overflow-y-auto bg-[#0b1220] p-4 text-white lg:overflow-hidden lg:p-5">
       {corner && <div className="absolute right-3 top-3 z-10">{corner}</div>}
 
       {board.status === "lobby" ? (
@@ -51,51 +51,52 @@ export function MarketBigBoard({ board, code, joinUrl, corner }: { board: Market
         </div>
       ) : (
         <>
-          <div className="flex min-h-[70vh] flex-1 flex-col gap-3 lg:min-h-0">
-            <div className="flex flex-wrap items-baseline gap-x-6 gap-y-1">
-              <span className="text-3xl font-bold">{board.final ? "최종 결과" : `${board.round} / ${board.rounds}라운드`}</span>
-              {board.status === "playing" && (
-                <span className={cn("font-mono text-3xl tabular-nums", seconds !== null && seconds <= 10 ? "text-red-400" : "text-white/80")}>
-                  {board.closed || seconds === 0 ? "정산 중…" : seconds !== null ? formatClock(seconds) : ""}
-                </span>
-              )}
-              <span className="text-lg text-white/60">{next ? `다음 규칙 공개: ${next}라운드` : board.final ? "모든 규칙 공개" : "모든 규칙이 공개됐어요"}</span>
-            </div>
-            <div className="grid flex-1 auto-rows-fr grid-cols-2 gap-3 md:grid-cols-4 lg:grid-cols-4">
-              {companies.map((name, i) => {
-                const price = prices[i]
-                const change = changeOf(board.history, i, lastRound)
-                const up = (change?.pct ?? 0) > 0
-                const down = (change?.pct ?? 0) < 0
-                return (
-                  <div key={name} className="flex min-h-28 flex-col justify-between rounded-xl bg-white/5 p-3">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="truncate text-xl font-semibold">{name}</span>
-                      {board.hidden[i] && <Lock className="h-5 w-5 text-amber-300" aria-label="시크릿" />}
-                    </div>
-                    {price === null ? (
-                      <span className="text-2xl text-white/50">비공개</span>
-                    ) : (
-                      <div>
-                        <span className="font-mono text-3xl font-bold tabular-nums">{price.toLocaleString("ko-KR")}</span>
-                        {change && (
-                          <span className={cn("ml-2 text-lg tabular-nums", up ? "text-red-400" : down ? "text-sky-400" : "text-white/60")}>
-                            {up ? "▲" : down ? "▼" : "−"} {Math.abs(change.pct)}%{change.since > 1 && ` (${change.since}R 전 대비)`}
-                          </span>
-                        )}
-                      </div>
-                    )}
-                    <Sparkline values={seriesOf(board, i)} className={cn("h-10 w-full", up ? "text-red-400" : down ? "text-sky-400" : "text-white/60")} />
-                  </div>
-                )
-              })}
-            </div>
+          <div className="flex flex-wrap items-baseline gap-x-6 gap-y-1">
+            <span className="text-3xl font-bold lg:text-4xl">{board.final ? "최종 결과" : `${board.round} / ${board.rounds}라운드`}</span>
+            {board.status === "playing" && (
+              <span className={cn("font-mono text-3xl tabular-nums lg:text-4xl", seconds !== null && seconds <= 10 ? "text-red-400" : "text-white/80")}>
+                {board.closed || seconds === 0 ? "정산 중…" : seconds !== null ? formatClock(seconds) : ""}
+              </span>
+            )}
+            <span className="text-lg text-white/60 lg:text-xl">{next ? `다음 규칙 공개: ${next}라운드` : board.final ? "모든 규칙 공개" : "모든 규칙이 공개됐어요"}</span>
           </div>
 
-          <aside className="flex w-full shrink-0 flex-col gap-4 lg:w-96 lg:overflow-y-auto">
-            <section className="rounded-xl bg-white/5 p-3">
-              <h2 className="mb-2 text-sm font-semibold text-white/70">{board.final ? "규칙 원문" : "규칙"}</h2>
-              <ol className="space-y-1.5 text-sm">
+          {/* 시세판: 4개씩 두 줄 */}
+          <div className="grid auto-rows-fr grid-cols-2 gap-3 md:grid-cols-4 lg:min-h-0 lg:flex-[4]">
+            {companies.map((name, i) => {
+              const price = prices[i]
+              const change = changeOf(board.history, i, lastRound)
+              const up = (change?.pct ?? 0) > 0
+              const down = (change?.pct ?? 0) < 0
+              return (
+                <div key={name} className="flex min-h-28 flex-col justify-between gap-1 rounded-xl bg-white/5 p-3 lg:min-h-0">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="truncate text-xl font-semibold lg:text-2xl">{name}</span>
+                    {board.hidden[i] && <Lock className="h-5 w-5 shrink-0 text-amber-300" aria-label="시크릿" />}
+                  </div>
+                  {price === null ? (
+                    <span className="text-2xl text-white/50 lg:text-3xl">비공개</span>
+                  ) : (
+                    <div className="flex flex-wrap items-baseline gap-x-2">
+                      <span className="font-mono text-3xl font-bold tabular-nums lg:text-4xl">{price.toLocaleString("ko-KR")}</span>
+                      {change && (
+                        <span className={cn("text-lg tabular-nums lg:text-xl", up ? "text-red-400" : down ? "text-sky-400" : "text-white/60")}>
+                          {up ? "▲" : down ? "▼" : "−"} {Math.abs(change.pct)}%{change.since > 1 && ` (${change.since}R 전 대비)`}
+                        </span>
+                      )}
+                    </div>
+                  )}
+                  <Sparkline values={seriesOf(board, i)} className={cn("h-8 w-full lg:h-10", up ? "text-red-400" : down ? "text-sky-400" : "text-white/60")} />
+                </div>
+              )
+            })}
+          </div>
+
+          {/* 아래: 규칙 | 순위 | 지난 라운드 매매 현황 */}
+          <div className="grid gap-3 lg:min-h-0 lg:flex-[5] lg:grid-cols-[minmax(0,2.1fr)_minmax(0,1fr)_minmax(0,1.25fr)]">
+            <section className="rounded-xl bg-white/5 p-4 lg:overflow-y-auto">
+              <h2 className="mb-2 text-lg font-semibold text-white/70 lg:text-xl">{board.final ? "규칙 원문" : "규칙"}</h2>
+              <ol className="space-y-2 text-base lg:text-lg 2xl:text-xl">
                 {companies.map((name, i) => (
                   <li key={name}>
                     <span className="font-semibold">{name}</span> <RuleText segments={board.rule_texts?.[i] ?? []} className="text-white/85" />
@@ -103,38 +104,38 @@ export function MarketBigBoard({ board, code, joinUrl, corner }: { board: Market
                 ))}
               </ol>
             </section>
-            <section className="rounded-xl bg-white/5 p-3">
-              <h2 className="mb-2 text-sm font-semibold text-white/70">{board.final ? "최종 순위" : "순위"}</h2>
-              <ol className="space-y-1">
+            <section className="rounded-xl bg-white/5 p-4 lg:overflow-y-auto">
+              <h2 className="mb-2 text-lg font-semibold text-white/70 lg:text-xl">{board.final ? "최종 순위" : "순위"}</h2>
+              <ol className="space-y-1.5">
                 {board.standings.map((s) => (
-                  <li key={s.id} className="flex items-center justify-between gap-2 text-lg">
-                    <span>
-                      <span className="inline-block w-10 tabular-nums text-white/60">{s.rank}위</span>
+                  <li key={s.id} className="flex items-baseline justify-between gap-3 text-xl lg:text-2xl">
+                    <span className="min-w-0 truncate">
+                      <span className="mr-2 inline-block min-w-12 tabular-nums text-white/60">{s.rank}위</span>
                       {s.name}
                     </span>
-                    <span className="font-mono tabular-nums">{s.assets === null ? "비공개" : formatWon(s.assets)}</span>
+                    <span className="shrink-0 font-mono tabular-nums">{s.assets === null ? "비공개" : formatWon(s.assets)}</span>
                   </li>
                 ))}
               </ol>
             </section>
-            {stat && (
-              <section className="rounded-xl bg-white/5 p-3">
-                <h2 className="mb-2 text-sm font-semibold text-white/70">{stat.round}라운드 매매 현황</h2>
-                <table className="w-full text-sm">
+            <section className="rounded-xl bg-white/5 p-4 lg:overflow-y-auto">
+              <h2 className="mb-2 text-lg font-semibold text-white/70 lg:text-xl">{stat ? `${stat.round}라운드 매매 현황` : "매매 현황"}</h2>
+              {stat ? (
+                <table className="w-full text-base lg:text-lg 2xl:text-xl">
                   <thead>
-                    <tr className="text-xs text-white/50">
-                      <th className="text-left font-normal">종목</th>
-                      <th className="text-right font-normal">매수</th>
-                      <th className="text-right font-normal">매도</th>
-                      <th className="text-right font-normal">보유 총량</th>
+                    <tr className="text-sm text-white/50 lg:text-base">
+                      <th className="pb-1 text-left font-normal">종목</th>
+                      <th className="pb-1 text-right font-normal">매수</th>
+                      <th className="pb-1 text-right font-normal">매도</th>
+                      <th className="pb-1 text-right font-normal">보유 총량</th>
                     </tr>
                   </thead>
                   <tbody>
                     {companies.map((name, i) => (
-                      <tr key={name}>
-                        <td>{name}</td>
+                      <tr key={name} className="border-t border-white/10">
+                        <td className="py-1">{name}</td>
                         {[stat.buy[i], stat.sell[i], stat.hold[i]].map((v, k) => (
-                          <td key={k} className="text-right font-mono tabular-nums">
+                          <td key={k} className="py-1 text-right font-mono tabular-nums">
                             {v === null ? "?" : v.toLocaleString("ko-KR")}
                           </td>
                         ))}
@@ -142,9 +143,11 @@ export function MarketBigBoard({ board, code, joinUrl, corner }: { board: Market
                     ))}
                   </tbody>
                 </table>
-              </section>
-            )}
-          </aside>
+              ) : (
+                <p className="text-lg text-white/50">첫 라운드가 끝나면 보여요</p>
+              )}
+            </section>
+          </div>
         </>
       )}
     </div>

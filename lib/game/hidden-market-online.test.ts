@@ -1,9 +1,10 @@
 import { describe, expect, test } from "vitest"
 import { nextPrices, type Rule } from "./hidden-market"
+import { STOCK_COUNT } from "./hidden-market"
 import { changeOf, cooldownLeft, MAX_TRADE_QTY, maxBuy, runSettlement, toRoundInput } from "./hidden-market-online"
 import type { MarketSettleInput } from "./party/types"
 
-const flat = (p: number) => Array(7).fill(p)
+const flat = (p: number) => Array(STOCK_COUNT).fill(p)
 const INPUT: MarketSettleInput = {
   round: 2,
   prev: flat(10000),

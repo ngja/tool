@@ -6,7 +6,7 @@ import { MARKET_BASE_PATH } from "@/lib/game/hidden-market-online"
 import { OnlineCard } from "../_party/online-card"
 
 const FEATURES = [
-  { icon: TrendingUp, title: "숨은 규칙 추리", text: "7개 종목마다 주가가 움직이는 규칙이 하나씩 있어요. 방마다 규칙이 새로 정해져요." },
+  { icon: TrendingUp, title: "숨은 규칙 추리", text: "8개 종목마다 주가가 움직이는 규칙이 하나씩 있어요. 방마다 규칙이 새로 정해져요." },
   { icon: Timer, title: "라운드마다 매매", text: "현재가로 1주 단위로 사고팔아요. 거래는 2초에 한 번, 주가는 라운드가 바뀔 때만 움직여요." },
   { icon: Lock, title: "한 번뿐인 시크릿", text: "한 종목의 가격과 매매 현황을 두 라운드 동안 가릴 수 있어요." },
   { icon: Trophy, title: "자산 순위", text: "마지막에 현금과 주식(최종가)을 합친 자산이 가장 많은 사람이 이겨요." },

@@ -1,7 +1,7 @@
 // 숨은 규칙 거래소: 주가 규칙 엔진(규칙 계산, 규칙 생성, 단계별 규칙 글).
 // 진행자 브라우저가 이 모듈로 규칙을 만들고 라운드마다 새 주가를 계산한다(서버는 저장·검사·가리기만).
 
-export const STOCK_COUNT = 7
+export const STOCK_COUNT = 8
 export const START_PRICE = 10_000
 export const START_CASH = 100_000
 export const MIN_PRICE = 100
@@ -125,7 +125,7 @@ export function nextPrices(rules: Rule[], input: RoundInput): number[] {
 
 // ── 규칙 생성 ────────────────────────────────────────────────
 
-/** 가상의 회사 이름. 방마다 7개를 무작위로 고른다 */
+/** 가상의 회사 이름. 방마다 STOCK_COUNT 개를 무작위로 고른다 */
 export const COMPANY_NAMES = [
   "별빛제약",
   "파도해운",

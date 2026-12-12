@@ -19,7 +19,7 @@ export const seriesOf = (board: MarketBoard, i: number) => board.history.map((h)
 /** 현재 라운드 가격(가려졌으면 null). 끝났으면 최종가 */
 export function currentPrices(board: MarketBoard): (number | null)[] {
   const last = board.history[board.history.length - 1]
-  return last ? last.prices : Array(7).fill(null)
+  return last ? last.prices : Array(board.companies?.length ?? 0).fill(null)
 }
 
 /** 규칙 글 한 줄. 안 열린 칸은 빈칸, 다음에 열릴 칸은 다른 색 빈칸 */

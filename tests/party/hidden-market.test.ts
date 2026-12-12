@@ -13,6 +13,7 @@ type Board = {
   round: number
   closed: boolean
   stage: number
+  companies: string[] | null
   rule_texts: unknown
   history: { round: number; prices: (number | null)[] }[]
   stats: { round: number; buy: (number | null)[]; sell: (number | null)[]; hold: (number | null)[] }[]
@@ -31,9 +32,12 @@ type HostView = BoardView & { host: { rules: unknown; prices: { round: number; p
 type SettleInput = { round: number; prev: number[]; prices: number[]; buy: number[]; sell: number[]; hold: number[]; hidden_next: boolean[] }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
-const flat = (p: number) => Array(7).fill(p)
-const COMPANIES = ["가람상사", "나래통신", "다솜식품", "라온건설", "마루제약", "바다해운", "사랑전자"]
-const RULES = Array.from({ length: 7 }, () => ({ kind: "priceBand", level: 15000, downPct: 10, upPct: 5 }))
+const N = 8
+const flat = (p: number) => Array(N).fill(p)
+/** 앞쪽 값만 주고 나머지는 0 인 종목 수 길이 배열 */
+const arr = (...head: number[]) => [...head, ...Array(N - head.length).fill(0)]
+const COMPANIES = ["가람상사", "나래통신", "다솜식품", "라온건설", "마루제약", "바다해운", "사랑전자", "아라로봇"]
+const RULES = Array.from({ length: N }, () => ({ kind: "priceBand", level: 15000, downPct: 10, upPct: 5 }))
 // 단계 1 글에만 표식 ZZMARK
 const RULE_TEXTS = [0, 1, 2, 3, 4].map((s) => COMPANIES.map((_, i) => (s >= 1 && i === 0 ? [{ t: "ZZMARK" }] : [{ t: "", k: s === 0 && i === 0 ? "next" : "hidden" }])))
 
@@ -84,17 +88,17 @@ describe("숨은 규칙 거래소", () => {
     const f = await room(1)
     await start(f)
     const p = f.players[0]
-    expect(await trade(p, f.code, 0, 1)).toMatchObject({ ok: true, cash: 90000, holdings: [1, 0, 0, 0, 0, 0, 0], cooldown_ms: 2000 })
+    expect(await trade(p, f.code, 0, 1)).toMatchObject({ ok: true, cash: 90000, holdings: arr(1), cooldown_ms: 2000 })
     expect(await trade(p, f.code, 0, 1)).toMatchObject({ ok: false, reason: "too_soon" })
     await sleep(2100)
     expect(await trade(p, f.code, 0, 100)).toMatchObject({ ok: false, reason: "no_cash" })
-    expect(await trade(p, f.code, 1, 1)).toMatchObject({ ok: true, cash: 80000, holdings: [1, 1, 0, 0, 0, 0, 0] })
+    expect(await trade(p, f.code, 1, 1)).toMatchObject({ ok: true, cash: 80000, holdings: arr(1, 1) })
     await sleep(2100)
     expect(await trade(p, f.code, 0, -5)).toMatchObject({ ok: false, reason: "no_shares" })
     expect(await trade(p, f.code, 9, 1)).toMatchObject({ ok: false, reason: "invalid" })
-    expect(await trade(p, f.code, 0, -1)).toMatchObject({ ok: true, cash: 90000, holdings: [0, 1, 0, 0, 0, 0, 0] })
+    expect(await trade(p, f.code, 0, -1)).toMatchObject({ ok: true, cash: 90000, holdings: arr(0, 1) })
     const me = (await my(p, f.code)).me!
-    expect(me).toMatchObject({ cash: 90000, holdings: [0, 1, 0, 0, 0, 0, 0] })
+    expect(me).toMatchObject({ cash: 90000, holdings: arr(0, 1) })
   }, 30000)
 
   test("사고팔기 반복은 매수·매도량에 모두 잡힌다", async () => {
@@ -103,9 +107,9 @@ describe("숨은 규칙 거래소", () => {
     await trade(f.players[0], f.code, 0, 3)
     await sleep(2100)
     await trade(f.players[0], f.code, 0, -3)
-    expect((await hostView(f)).host.live).toMatchObject({ buy: [3, 0, 0, 0, 0, 0, 0], sell: [3, 0, 0, 0, 0, 0, 0] })
+    expect((await hostView(f)).host.live).toMatchObject({ buy: arr(3), sell: arr(3) })
     await close(f, 1)
-    expect(await input(f, 1)).toMatchObject({ round: 1, prev: flat(10000), prices: flat(10000), buy: [3, 0, 0, 0, 0, 0, 0], sell: [3, 0, 0, 0, 0, 0, 0], hold: flat(0) })
+    expect(await input(f, 1)).toMatchObject({ round: 1, prev: flat(10000), prices: flat(10000), buy: arr(3), sell: arr(3), hold: flat(0) })
   }, 20000)
 
   test("마감 전 정산·입력 요청은 too_early, 마감 뒤 거래는 closed", async () => {
@@ -233,6 +237,21 @@ describe("숨은 규칙 거래소", () => {
     const me = (await my(f.players[0], f.code)).me!
     expect(me.assets).toBe(80000 + 2 * 1_000_000_000)
     expect((await board(f)).standings[0].assets).toBe(80000 + 2 * 1_000_000_000)
+  })
+
+  test("종목 수는 게임의 회사 수를 따른다(8종목)", async () => {
+    const f = await room(1)
+    await start(f)
+    const p = f.players[0]
+    expect(await trade(p, f.code, N, 1)).toMatchObject({ ok: false, reason: "invalid" })
+    expect(await trade(p, f.code, N - 1, 1)).toMatchObject({ ok: true, holdings: [...Array(N - 1).fill(0), 1] })
+    expect(await secret(p, f.code, N)).toEqual({ ok: false, reason: "invalid" })
+    await settle(f, 1, flat(12000))
+    const b = await board(f)
+    expect(b.companies).toHaveLength(N)
+    expect(b.hidden).toHaveLength(N)
+    expect(b.stats[0].hold).toEqual([...Array(N - 1).fill(0), 1])
+    expect(priceAt(b, 2)).toEqual(flat(12000))
   })
 
   test("내보낸 참가자는 순위에서 빠지고 보유는 보유 총량에 남는다", async () => {

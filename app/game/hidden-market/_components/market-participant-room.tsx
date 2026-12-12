@@ -358,21 +358,36 @@ function Trading({
 
         <TabsContent value="stocks" className="space-y-3">
           <ul className="divide-y rounded-md border">
-            {companies.map((name, i) => (
-              <li key={name}>
-                <button
-                  type="button"
-                  onClick={() => setSelected(i)}
-                  className={cn("flex w-full items-center justify-between gap-2 px-3 py-2 text-left", selected === i && "bg-primary/10")}
-                >
-                  <span className="min-w-0">
-                    <span className="block truncate font-medium">{name}</span>
-                    <span className="text-xs text-muted-foreground">보유 {me.holdings[i]}주</span>
-                  </span>
-                  <PriceCell board={board} stock={i} />
-                </button>
-              </li>
-            ))}
+            {companies.map((name, i) => {
+              const held = me.holdings[i] ?? 0
+              const p = prices[i]
+              return (
+                <li key={name}>
+                  <button
+                    type="button"
+                    onClick={() => setSelected(i)}
+                    className={cn(
+                      "flex w-full items-center justify-between gap-2 border-l-4 px-3 py-2 text-left",
+                      held > 0 ? "border-l-primary bg-primary/5" : "border-l-transparent",
+                      selected === i && "bg-primary/15",
+                    )}
+                  >
+                    <span className="min-w-0 space-y-0.5">
+                      <span className="block truncate font-medium">{name}</span>
+                      {held > 0 ? (
+                        <span className="flex flex-wrap items-center gap-1.5">
+                          <Badge className="px-1.5 py-0 text-sm font-bold tabular-nums">{held.toLocaleString("ko-KR")}주</Badge>
+                          <span className="text-xs tabular-nums text-muted-foreground">{p === null ? "평가 비공개" : `≈ ${formatWon(held * p)}`}</span>
+                        </span>
+                      ) : (
+                        <span className="block text-xs text-muted-foreground">보유 없음</span>
+                      )}
+                    </span>
+                    <PriceCell board={board} stock={i} />
+                  </button>
+                </li>
+              )
+            })}
           </ul>
 
           <Card>

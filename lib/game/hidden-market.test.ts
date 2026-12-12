@@ -32,14 +32,14 @@ function seeded(seed: number): () => number {
   }
 }
 
-/** i 번째만 v 이고 나머지는 fill 인 길이 7 배열 */
+/** i 번째만 v 이고 나머지는 fill 인 종목 수 길이 배열 */
 function at<T>(i: number, v: T, fill: T): T[]
 function at(i: number, v: number): number[]
 function at<T>(i: number, v: T, fill: T = 0 as T): T[] {
   return Array.from({ length: STOCK_COUNT }, (_, j) => (j === i ? v : fill))
 }
 
-/** 7종목 모두 10000, 직전 변동 없음(prev = prices), 거래 0, 가려짐 없음 */
+/** 모든 종목 10000, 직전 변동 없음(prev = prices), 거래 0, 가려짐 없음 */
 function input(over: Partial<RoundInput> = {}): RoundInput {
   const prices = over.prices ?? Array(STOCK_COUNT).fill(10000)
   return {
@@ -157,7 +157,8 @@ const pctOk = (n: number) => Number.isInteger(n) && n >= 5 && n <= 25
 const wonOk = (n: number) => n >= 500 && n <= 2000 && n % 100 === 0
 
 describe("generateMarket", () => {
-  test("회사 7개, 서로 다른 틀 7개, 대상 종목과 숫자 범위", () => {
+  test("회사 8개, 서로 다른 틀 8개, 대상 종목과 숫자 범위", () => {
+    expect(STOCK_COUNT).toBe(8) // 전광판에 4개씩 두 줄
     for (let seed = 1; seed <= 200; seed++) {
       const m = generateMarket(6, seeded(seed))
       expect(new Set(m.companies).size).toBe(STOCK_COUNT)
