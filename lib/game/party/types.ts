@@ -1,5 +1,7 @@
+import type { Rule, Segment } from "../hidden-market"
+
 /** 공용 온라인 방을 쓰는 게임 */
-export type PartyGameId = "cube" | "rect" | "flag" | "poker"
+export type PartyGameId = "cube" | "rect" | "flag" | "poker" | "stock"
 
 /** party_list_rooms: 게임 페이지의 열린 방 목록 한 줄 */
 export type PartyLobbyRoom = {
@@ -133,7 +135,17 @@ export type SubmitPicksResult =
   | { ok: true; picks: string[] }
   | { ok: false; reason: "not_current_round" | "closed" | "invalid_value" | "not_in_round" | "not_open" }
 
-export type PartyEventKind = "round_opened" | "revealed" | "settings" | "kicked" | "participant_updated" | "closed"
+export type PartyEventKind =
+  | "round_opened"
+  | "revealed"
+  | "settings"
+  | "kicked"
+  | "participant_updated"
+  | "closed"
+  | "stock_settings"
+  | "stock_started"
+  | "stock_closing"
+  | "stock_round"
 
 /** party:{CODE} 채널 신호. resync 는 재연결·화면 복귀 시 클라이언트가 만드는 합성 이벤트 */
 export type PartyEvent =
@@ -156,5 +168,98 @@ export type PartyErrorCode =
   | "invalid_game"
   | "invalid_participants"
   | "too_early"
+  | "game_started"
   | "not_authenticated"
   | "unknown"
+
+// ── 숨은 규칙 거래소(game stock) ─────────────────────────────
+
+/** 참가자·전광판에 보이는 공개 정보. 가려진 값은 null(게임이 끝나면 모두 공개) */
+export type MarketBoard = {
+  status: "lobby" | "playing" | "ended"
+  rounds: number
+  round_secs: number
+  /** 대기 중이면 0. 끝나면 마지막 라운드 */
+  round: number
+  remaining_ms: number | null
+  /** 마감이 지나 정산을 기다리는 중 */
+  closed: boolean
+  reveal_rounds: number[]
+  /** 열린 규칙 단계 0..4 */
+  stage: number
+  companies: string[] | null
+  /** 현재 단계 규칙 글(종목마다 조각 배열) */
+  rule_texts: Segment[][] | null
+  /** 라운드별 가격. 끝나면 마지막에 최종가(rounds + 1)가 붙는다 */
+  history: { round: number; prices: (number | null)[] }[]
+  /** 정산된 라운드의 매수·매도량과 라운드 끝 보유 총량 */
+  stats: { round: number; buy: (number | null)[]; sell: (number | null)[]; hold: (number | null)[] }[]
+  /** 현재 라운드에 시크릿으로 가려진 종목 */
+  hidden: boolean[]
+  /** 순위(내보낸 참가자 제외). 시크릿 라운드에는 assets 가 null */
+  standings: { id: string; name: string; rank: number; assets: number | null }[]
+  participants: { id: string; name: string }[]
+  final: boolean
+}
+
+export type MarketRoomInfo = { code: string; listed: boolean; max_participants: number }
+export type MarketBoardView = { changed: true; version: number; room: MarketRoomInfo; board: MarketBoard }
+export type MarketBoardViewUnchanged = { changed: false; version: number }
+
+export type MarketAccount = {
+  id: string
+  name: string
+  kicked: boolean
+  cash: number
+  holdings: number[]
+  /** 현재 가격으로 잰 자산(가림 없음) */
+  assets: number
+  secret: { round: number; stock: number } | null
+}
+
+/** 진행자: 공개 정보 + 규칙 원본·실제 가격·이번 라운드 실시간 매매·계좌 */
+export type MarketHostView = MarketBoardView & {
+  host: {
+    rules: Rule[] | null
+    rule_texts_all: Segment[][][] | null
+    prices: { round: number; prices: number[] }[]
+    live: { buy: number[]; sell: number[] } | null
+    accounts: MarketAccount[]
+  }
+}
+
+export type MarketMe = {
+  cash: number
+  holdings: number[]
+  /** 시크릿 라운드에는 null */
+  assets: number | null
+  rank: number | null
+  secret: { round: number; stock: number } | null
+  cooldown_ms: number
+}
+
+export type MarketMyView = {
+  joined: boolean
+  kicked: boolean
+  participant: { id: string; name: string } | null
+  board: MarketBoard | null
+  /** 게임이 시작돼 계좌가 생긴 뒤에만 */
+  me: MarketMe | null
+}
+
+/** 진행자가 새 주가를 계산하는 데 쓰는 라운드 입력 */
+export type MarketSettleInput = {
+  round: number
+  prev: number[]
+  prices: number[]
+  buy: number[]
+  sell: number[]
+  hold: number[]
+  hidden_next: boolean[]
+}
+
+export type TradeResult =
+  | { ok: true; cash: number; holdings: number[]; cooldown_ms: number }
+  | { ok: false; reason: "closed" | "too_soon" | "no_cash" | "no_shares" | "invalid"; cooldown_ms: number }
+
+export type SecretResult = { ok: true } | { ok: false; reason: "used" | "last_round" | "closed" | "invalid" }

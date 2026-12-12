@@ -1,7 +1,24 @@
 "use client"
 
 import { ensureSession, getSupabase, type BuzzerRole } from "@/lib/supabase/client"
-import type { PartyErrorCode, PartyGameId, PartyLobbyRoom, PartyMyView, PartyRoomView, PartyRoomViewUnchanged, SubmitPicksResult, SubmitResult } from "./types"
+import type { Market } from "../hidden-market"
+import type {
+  MarketBoardView,
+  MarketBoardViewUnchanged,
+  MarketHostView,
+  MarketMyView,
+  MarketSettleInput,
+  PartyErrorCode,
+  PartyGameId,
+  PartyLobbyRoom,
+  PartyMyView,
+  PartyRoomView,
+  PartyRoomViewUnchanged,
+  SecretResult,
+  SubmitPicksResult,
+  SubmitResult,
+  TradeResult,
+} from "./types"
 
 const KNOWN_CODES: PartyErrorCode[] = [
   "room_not_found",
@@ -19,6 +36,7 @@ const KNOWN_CODES: PartyErrorCode[] = [
   "invalid_game",
   "invalid_participants",
   "too_early",
+  "game_started",
   "not_authenticated",
 ]
 
@@ -38,6 +56,7 @@ const MESSAGES: Record<PartyErrorCode, string> = {
   invalid_game: "알 수 없는 게임입니다",
   invalid_participants: "참가자 정보가 바뀌었습니다. 다시 시도해 주세요",
   too_early: "아직 고르기가 시작되지 않았습니다",
+  game_started: "게임이 이미 시작됐어요",
   not_authenticated: "접속 정보를 확인할 수 없습니다. 새로고침해 주세요",
   unknown: "알 수 없는 오류가 발생했습니다. 잠시 후 다시 시도해 주세요",
 }
@@ -130,6 +149,23 @@ export function partyApi(role: BuzzerRole) {
         p_known_version: knownVersion ?? null,
       }),
     getMyView: (code: string) => call<PartyMyView>("party_get_my_view", { p_code: code }),
+
+    // ── 숨은 규칙 거래소 ──
+    configureMarket: (code: string, rounds: number, roundSecs: number) =>
+      call<void>("stock_configure", { p_code: code, p_rounds: rounds, p_round_secs: roundSecs }),
+    startMarket: (code: string, market: Market) =>
+      call<void>("stock_start", { p_code: code, p_companies: market.companies, p_rules: market.rules, p_rule_texts: market.ruleTexts }),
+    /** qty > 0 매수, < 0 매도. 실패는 결과의 reason 으로 */
+    trade: (code: string, stock: number, qty: number) => call<TradeResult>("stock_trade", { p_code: code, p_stock: stock, p_qty: qty }),
+    spendSecret: (code: string, stock: number) => call<SecretResult>("stock_use_secret", { p_code: code, p_stock: stock }),
+    closeMarketRound: (code: string, round: number) => call<void>("stock_close_round", { p_code: code, p_round: round }),
+    getMarketSettleInput: (code: string, round: number) => call<MarketSettleInput>("stock_get_settle_input", { p_code: code, p_round: round }),
+    settleMarketRound: (code: string, round: number, prices: number[]) =>
+      call<void>("stock_settle_round", { p_code: code, p_round: round, p_prices: prices }),
+    getMarketBoard: (code: string, knownVersion?: number) =>
+      call<MarketBoardView | MarketBoardViewUnchanged>("stock_get_board_view", { p_code: code, p_known_version: knownVersion ?? null }),
+    getMarketHostView: (code: string) => call<MarketHostView>("stock_get_host_view", { p_code: code }),
+    getMarketMyView: (code: string) => call<MarketMyView>("stock_get_my_view", { p_code: code }),
   }
 }
 
