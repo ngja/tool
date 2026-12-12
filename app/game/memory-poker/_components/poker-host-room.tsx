@@ -18,9 +18,10 @@ import { broadcastCooldownLeft } from "@/lib/buzzer/logic"
 import { generatePokerRound } from "@/lib/game/memory-poker"
 import { describePartyError, partyApi, partyErrorCode, type PartyHostLinks } from "@/lib/game/party/api"
 import { useRemainingSeconds } from "@/lib/game/party/hooks"
-import { isFatalPartyError, partyPollInterval } from "@/lib/game/party/logic"
+import { isFatalPartyError, partyPollInterval, stopWhenGone } from "@/lib/game/party/logic"
 import type { PartyParticipant, PokerPuzzle } from "@/lib/game/party/types"
 import { CopyRow } from "../../_party/copy-row"
+import { CloseRoomButton, ListedSwitch } from "../../_party/room-admin"
 import { useReached } from "../../_party/round-clock"
 import { PokerBoard, SharedCards } from "./poker-board"
 import { SubmissionBoard } from "../../_party/submission-board"
@@ -70,7 +71,7 @@ function PokerHostRoom({ code }: { code: string }) {
   }, [api, code, secret, router])
 
   const fetcher = useCallback((known?: number) => api.getRoomView(code, known), [api, code])
-  const { data: view, error, refresh } = usePolling(fetcher, (last) => partyPollInterval(last?.round ?? null), claimed)
+  const { data: view, error, refresh } = usePolling(fetcher, (last) => partyPollInterval(last?.round ?? null), claimed, stopWhenGone)
 
   const isHost = !!view && partyErrorCode(error) !== "not_host"
   useEffect(() => {
@@ -377,6 +378,7 @@ function PokerHostRoom({ code }: { code: string }) {
               <CardTitle>방 설정</CardTitle>
             </CardHeader>
             <CardContent className="space-y-5">
+              <ListedSwitch listed={settings.listed} disabled={busy} onChange={(v) => void run(() => api.updateSettings(code, { listed: v }))} />
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between gap-3">
                   <Label htmlFor="show-puzzle">참가자 휴대폰에도 카드 보여주기</Label>
@@ -415,6 +417,9 @@ function PokerHostRoom({ code }: { code: string }) {
                 <RotateCcw />
                 점수 초기화
               </Button>
+              <div className="border-t pt-4">
+                <CloseRoomButton code={code} basePath={POKER_BASE_PATH} onClose={() => api.closeRoom(code)} />
+              </div>
             </CardContent>
           </Card>
         </div>

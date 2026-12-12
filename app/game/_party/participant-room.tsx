@@ -11,7 +11,7 @@ import { cn } from "@/lib/utils"
 import { triggerRandomConfetti } from "@/lib/utils/confetti"
 import { useRoomEvents, useWakeLock } from "@/lib/buzzer/hooks"
 import { parseAnswer } from "@/lib/game/cube-count"
-import { describePartyError, partyApi, partyErrorCode } from "@/lib/game/party/api"
+import { describePartyError, partyApi, isGoneError } from "@/lib/game/party/api"
 import { useRemainingSeconds } from "@/lib/game/party/hooks"
 import { formatDiff } from "@/lib/game/party/logic"
 import type { PartyEvent, PartyMyView, PartyRound } from "@/lib/game/party/types"
@@ -36,7 +36,7 @@ export function PartyParticipantPage<P>({ adapter, code: rawCode }: { adapter: P
   const [savedName] = useState(() => (typeof window === "undefined" ? "" : localStorage.getItem(PARTY_NAME_KEY) ?? ""))
 
   const handleLoadError = useCallback((e: unknown) => {
-    if (partyErrorCode(e) === "room_not_found") setFatal(describePartyError(e))
+    if (isGoneError(e)) setFatal(describePartyError(e))
     else setNotice(describePartyError(e))
   }, [])
 
@@ -64,7 +64,7 @@ export function PartyParticipantPage<P>({ adapter, code: rawCode }: { adapter: P
         .catch((e) => {
           if (cancelled) return
           handleLoadError(e)
-          if (partyErrorCode(e) !== "room_not_found") timer = setTimeout(load, 3000)
+          if (!isGoneError(e)) timer = setTimeout(load, 3000)
         })
     }
     load()
@@ -75,7 +75,7 @@ export function PartyParticipantPage<P>({ adapter, code: rawCode }: { adapter: P
   }, [api, code, handleLoadError])
 
   const sameGame = !view || view.game === adapter.id
-  const joined = !!view?.joined && sameGame
+  const joined = !!view?.joined && sameGame && !fatal // 방이 닫히거나 없어지면 화면 켜짐·실시간·폴링을 모두 멈춘다
   useWakeLock(joined)
 
   const onEvent = useCallback(

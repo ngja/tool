@@ -1,10 +1,11 @@
 "use client"
 
 import { ensureSession, getSupabase, type BuzzerRole } from "@/lib/supabase/client"
-import type { PartyErrorCode, PartyGameId, PartyMyView, PartyRoomView, PartyRoomViewUnchanged, SubmitPicksResult, SubmitResult } from "./types"
+import type { PartyErrorCode, PartyGameId, PartyLobbyRoom, PartyMyView, PartyRoomView, PartyRoomViewUnchanged, SubmitPicksResult, SubmitResult } from "./types"
 
 const KNOWN_CODES: PartyErrorCode[] = [
   "room_not_found",
+  "room_closed",
   "not_host",
   "invalid_secret",
   "invalid_key",
@@ -23,6 +24,7 @@ const KNOWN_CODES: PartyErrorCode[] = [
 
 const MESSAGES: Record<PartyErrorCode, string> = {
   room_not_found: "방을 찾을 수 없습니다",
+  room_closed: "방이 닫혔어요",
   not_host: "진행자 권한이 없습니다",
   invalid_secret: "진행자 링크가 올바르지 않습니다",
   invalid_key: "전광판 링크가 올바르지 않습니다",
@@ -54,6 +56,12 @@ export function describePartyError(error: unknown): string {
 
 export const partyErrorCode = (error: unknown): PartyErrorCode | null => (error instanceof PartyError ? error.code : null)
 
+/** 방이 없거나 닫혔다: 다시 시도해도 소용없으니 안내 화면으로 */
+export const isGoneError = (error: unknown): boolean => {
+  const code = partyErrorCode(error)
+  return code === "room_not_found" || code === "room_closed"
+}
+
 export type PartyHostLinks = { host_secret: string; display_key: string }
 
 /** 함께하는 게임 공용 온라인 방 RPC. 익명 세션은 부저와 같은 역할별 클라이언트를 쓴다 */
@@ -81,12 +89,15 @@ export function partyApi(role: BuzzerRole) {
     claimHost: (code: string, secret: string) => call<void>("party_claim_host", { p_code: code, p_secret: secret }),
     getHostLinks: async (code: string) => first(await call<PartyHostLinks[]>("party_get_host_links", { p_code: code })),
     registerDisplay: (code: string, key: string) => call<void>("party_register_display", { p_code: code, p_key: key }),
-    updateSettings: (code: string, settings: { show_puzzle?: boolean; time_limit?: number }) =>
+    updateSettings: (code: string, settings: { show_puzzle?: boolean; time_limit?: number; listed?: boolean }) =>
       call<void>("party_update_settings", {
         p_code: code,
         p_show_puzzle: settings.show_puzzle ?? null,
         p_time_limit: settings.time_limit ?? null,
+        p_listed: settings.listed ?? null,
       }),
+    /** 방장만. 이미 닫혔으면 그대로 성공 */
+    closeRoom: (code: string) => call<void>("party_close_room", { p_code: code }),
     joinRoom: async (code: string, name: string) =>
       first(await call<{ participant_id: string; name: string }[]>("party_join_room", { p_code: code, p_name: name })),
     openRound: (code: string, difficulty: string, puzzle: unknown) =>
@@ -123,3 +134,16 @@ export function partyApi(role: BuzzerRole) {
 }
 
 export type PartyApi = ReturnType<typeof partyApi>
+
+/**
+ * 게임 페이지의 열린 방 목록. 보기만 해서 익명 계정이 생기지 않도록 로그인하지 않는다:
+ * 이 브라우저에 진행자 세션이 있으면 그 세션으로(내 방 표시), 없으면 로그인 없이 부른다.
+ */
+export async function listPartyRooms(game: PartyGameId): Promise<PartyLobbyRoom[]> {
+  const { data, error } = await getSupabase("host").rpc("party_list_rooms", { p_game: game })
+  if (error) {
+    const code = KNOWN_CODES.find((c) => c === error.message) ?? "unknown"
+    throw new PartyError(code, error.message)
+  }
+  return (data ?? []) as PartyLobbyRoom[]
+}

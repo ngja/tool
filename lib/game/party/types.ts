@@ -1,6 +1,23 @@
 /** 공용 온라인 방을 쓰는 게임 */
 export type PartyGameId = "cube" | "rect" | "flag" | "poker"
 
+/** party_list_rooms: 게임 페이지의 열린 방 목록 한 줄 */
+export type PartyLobbyRoom = {
+  code: string
+  participant_count: number
+  max_participants: number
+  /** 아직 문제를 낸 적이 없으면 null */
+  round_number: number | null
+  /** 현재 판이 공개 전인지 */
+  playing: boolean
+  created_at: string
+  last_active_at: string
+  /** 이 브라우저의 진행자 세션이 만든 방인지 */
+  mine: boolean
+  /** 목록에 공개 중인지(비공개는 내 방에만 보인다) */
+  listed: boolean
+}
+
 export type PartySettings = {
   /** 참여자 휴대폰에도 문제를 보여줄지 */
   show_puzzle: boolean
@@ -74,7 +91,7 @@ export type PartyParticipant = {
 export type PartyRoomView = {
   changed: true
   version: number
-  room: { code: string; game: PartyGameId; match_no: number; settings: PartySettings & { max_participants: number } }
+  room: { code: string; game: PartyGameId; match_no: number; settings: PartySettings & { max_participants: number; listed: boolean } }
   round: PartyRound | null
   participants: PartyParticipant[]
   participant_count: number
@@ -116,7 +133,7 @@ export type SubmitPicksResult =
   | { ok: true; picks: string[] }
   | { ok: false; reason: "not_current_round" | "closed" | "invalid_value" | "not_in_round" | "not_open" }
 
-export type PartyEventKind = "round_opened" | "revealed" | "settings" | "kicked" | "participant_updated"
+export type PartyEventKind = "round_opened" | "revealed" | "settings" | "kicked" | "participant_updated" | "closed"
 
 /** party:{CODE} 채널 신호. resync 는 재연결·화면 복귀 시 클라이언트가 만드는 합성 이벤트 */
 export type PartyEvent =
@@ -125,6 +142,7 @@ export type PartyEvent =
 
 export type PartyErrorCode =
   | "room_not_found"
+  | "room_closed"
   | "not_host"
   | "invalid_secret"
   | "invalid_key"

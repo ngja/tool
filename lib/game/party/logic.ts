@@ -16,11 +16,17 @@ export function partyPollInterval(round: Pick<PartyRound, "revealed"> | null): n
   return 700
 }
 
-const FATAL_CODES: PartyErrorCode[] = ["not_host", "room_not_found", "invalid_key", "invalid_secret"]
+const FATAL_CODES: PartyErrorCode[] = ["not_host", "room_not_found", "room_closed", "invalid_key", "invalid_secret"]
 
 /** 다시 시도해도 풀리지 않는 오류인지. 나머지(네트워크 등)는 일시적 오류로 보고 계속 시도한다 */
 export function isFatalPartyError(code: PartyErrorCode | null): boolean {
   return code !== null && FATAL_CODES.includes(code)
+}
+
+/** 진행자·전광판 폴링을 멈출 오류인지(PartyError 의 code 가 치명적일 때). 방이 닫힌 뒤 계속 묻지 않게 */
+export function stopWhenGone(error: unknown): boolean {
+  const code = error instanceof Error && "code" in error ? (error as { code: unknown }).code : null
+  return typeof code === "string" && isFatalPartyError(code as PartyErrorCode)
 }
 
 /** 답과 정답의 차이 표시: 정답이면 null */

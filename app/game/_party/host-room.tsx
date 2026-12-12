@@ -24,10 +24,11 @@ import { usePolling } from "@/lib/buzzer/hooks"
 import { broadcastCooldownLeft } from "@/lib/buzzer/logic"
 import { describePartyError, partyApi, partyErrorCode, type PartyHostLinks } from "@/lib/game/party/api"
 import { useRemainingSeconds } from "@/lib/game/party/hooks"
-import { formatDiff, isFatalPartyError, partyPollInterval } from "@/lib/game/party/logic"
+import { formatDiff, isFatalPartyError, partyPollInterval, stopWhenGone } from "@/lib/game/party/logic"
 import type { PartyParticipant } from "@/lib/game/party/types"
 import { difficultyLabel, type PartyGameAdapter } from "./adapter"
 import { CopyRow } from "./copy-row"
+import { CloseRoomButton, ListedSwitch } from "./room-admin"
 import { StageOverlay } from "./stage-overlay"
 import { answerResult, SubmissionBoard } from "./submission-board"
 
@@ -77,7 +78,7 @@ function HostRoom<P>({ adapter, code }: { adapter: PartyGameAdapter<P>; code: st
   }, [api, code, secret, router, adapter.basePath])
 
   const fetcher = useCallback((known?: number) => api.getRoomView(code, known), [api, code])
-  const { data: view, error, refresh } = usePolling(fetcher, (last) => partyPollInterval(last?.round ?? null), claimed)
+  const { data: view, error, refresh } = usePolling(fetcher, (last) => partyPollInterval(last?.round ?? null), claimed, stopWhenGone)
 
   const isHost = !!view && partyErrorCode(error) !== "not_host"
   useEffect(() => {
@@ -372,6 +373,7 @@ function HostRoom<P>({ adapter, code }: { adapter: PartyGameAdapter<P>; code: st
               <CardTitle>방 설정</CardTitle>
             </CardHeader>
             <CardContent className="space-y-5">
+              <ListedSwitch listed={settings.listed} disabled={busy} onChange={(v) => void run(() => api.updateSettings(code, { listed: v }))} />
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between gap-3">
                   <Label htmlFor="show-puzzle">{adapter.showPuzzleLabel}</Label>
@@ -411,6 +413,9 @@ function HostRoom<P>({ adapter, code }: { adapter: PartyGameAdapter<P>; code: st
                 <RotateCcw />
                 점수 초기화
               </Button>
+              <div className="border-t pt-4">
+                <CloseRoomButton code={code} basePath={adapter.basePath} onClose={() => api.closeRoom(code)} />
+              </div>
             </CardContent>
           </Card>
         </div>

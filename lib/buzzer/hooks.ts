@@ -4,6 +4,7 @@ import type { RealtimeChannel } from "@supabase/supabase-js"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { ensureSession, getSupabase, type BuzzerRole } from "@/lib/supabase/client"
 import type { RoomEvent } from "./types"
+import { createPoller } from "./poller"
 
 /**
  * room:{CODE} 비공개 채널 구독. personalId 를 주면 개인 토픽 room:{CODE}:{personalId} 도 함께 받는다
@@ -99,51 +100,44 @@ type Unchanged = { changed: false; version: number }
 /**
  * 버전 기반 폴링. 응답이 changed:false 면 직전 값을 유지한다.
  * refresh() 는 즉시 한 번 다시 읽는다(진행자 조작 직후 등).
+ * stopOn 이 true 인 오류(방이 닫힘 등)를 받으면 더 읽지 않는다(refresh 로 다시 시작할 수 있다).
  */
 export function usePolling<T extends Versioned>(
   fetcher: (knownVersion?: number) => Promise<T | Unchanged>,
   intervalFor: (last: T | null) => number,
   enabled = true,
+  stopOn?: (error: unknown) => boolean,
 ): { data: T | null; error: unknown; refresh: () => void } {
   const [data, setData] = useState<T | null>(null)
   const [error, setError] = useState<unknown>(null)
   const fetcherRef = useRef(fetcher)
   const intervalRef = useRef(intervalFor)
-  const lastRef = useRef<T | null>(null)
-  const timerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
-  const runRef = useRef<() => Promise<void>>(async () => {})
+  const stopOnRef = useRef(stopOn)
+  const pollerRef = useRef<{ refresh: () => void } | null>(null)
   useEffect(() => {
     fetcherRef.current = fetcher
     intervalRef.current = intervalFor
+    stopOnRef.current = stopOn
   })
 
   useEffect(() => {
     if (!enabled) return
-    let cancelled = false
-    const run = async () => {
-      clearTimeout(timerRef.current)
-      try {
-        const res = await fetcherRef.current(lastRef.current?.version)
-        if (cancelled) return
-        if (res.changed) {
-          lastRef.current = res
-          setData(res)
-        }
-        setError(null)
-      } catch (e) {
-        if (!cancelled) setError(e)
-      }
-      if (!cancelled) timerRef.current = setTimeout(() => void run(), intervalRef.current(lastRef.current))
-    }
-    runRef.current = run
-    void run()
+    const poller = createPoller<T>({
+      fetch: (known) => fetcherRef.current(known),
+      intervalFor: (last) => intervalRef.current(last),
+      onData: setData,
+      onError: setError,
+      stopOn: (e) => !!stopOnRef.current?.(e),
+    })
+    pollerRef.current = poller
+    poller.start()
     return () => {
-      cancelled = true
-      clearTimeout(timerRef.current)
+      poller.stop()
+      pollerRef.current = null
     }
   }, [enabled])
 
-  const refresh = useCallback(() => void runRef.current(), [])
+  const refresh = useCallback(() => pollerRef.current?.refresh(), [])
   return { data, error, refresh }
 }
 

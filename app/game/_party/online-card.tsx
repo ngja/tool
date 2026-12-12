@@ -9,8 +9,9 @@ import { Input } from "@/components/ui/input"
 import { describePartyError, partyApi } from "@/lib/game/party/api"
 import { normalizePartyRoomCode } from "@/lib/game/party/logic"
 import type { PartyGameId } from "@/lib/game/party/types"
+import { RoomLobby } from "./room-lobby"
 
-/** 온라인 방 만들기 / 방 코드로 참여 */
+/** 온라인 방 만들기 / 방 코드로 참여 / 열린 방 목록 */
 export function OnlineCard({ game, basePath }: { game: PartyGameId; basePath: string }) {
   const router = useRouter()
   const [creating, setCreating] = useState(false)
@@ -73,6 +74,7 @@ export function OnlineCard({ game, basePath }: { game: PartyGameId; basePath: st
           </Button>
         </form>
         {joinError && <p className="text-sm text-destructive">{joinError}</p>}
+        <RoomLobby game={game} basePath={basePath} />
       </CardContent>
     </Card>
   )

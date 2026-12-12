@@ -10,7 +10,7 @@ import { cn } from "@/lib/utils"
 import { usePolling, useWakeLock } from "@/lib/buzzer/hooks"
 import { describePartyError, partyApi, partyErrorCode } from "@/lib/game/party/api"
 import { useRemainingSeconds } from "@/lib/game/party/hooks"
-import { isFatalPartyError, partyPollInterval } from "@/lib/game/party/logic"
+import { isFatalPartyError, partyPollInterval, stopWhenGone } from "@/lib/game/party/logic"
 import { difficultyLabel, type PartyGameAdapter } from "./adapter"
 import { StageOverlay } from "./stage-overlay"
 import { answerResult, SubmissionBoard } from "./submission-board"
@@ -54,8 +54,8 @@ function DisplayRoom<P>({ adapter, code }: { adapter: PartyGameAdapter<P>; code:
   }, [api, code, key, router, adapter.basePath])
 
   const fetcher = useCallback((known?: number) => api.getRoomView(code, known), [api, code])
-  const { data: view, error, refresh } = usePolling(fetcher, (last) => partyPollInterval(last?.round ?? null), registered)
-  useWakeLock(!!view)
+  const { data: view, error, refresh } = usePolling(fetcher, (last) => partyPollInterval(last?.round ?? null), registered, stopWhenGone)
+  useWakeLock(!!view && !stopWhenGone(error))
 
   const round = view?.round ?? null
   const seconds = useRemainingSeconds(round && !round.revealed ? round.remaining_ms : null)

@@ -18,9 +18,10 @@ import { broadcastCooldownLeft } from "@/lib/buzzer/logic"
 import { FLAG_DIFFICULTIES, FLAG_DIFFICULTY_ORDER, generateFlagRound, type FlagDifficulty } from "@/lib/game/flag-memory"
 import { describePartyError, partyApi, partyErrorCode, type PartyHostLinks } from "@/lib/game/party/api"
 import { useRemainingSeconds } from "@/lib/game/party/hooks"
-import { isFatalPartyError, partyPollInterval } from "@/lib/game/party/logic"
+import { isFatalPartyError, partyPollInterval, stopWhenGone } from "@/lib/game/party/logic"
 import type { FlagPuzzle, PartyParticipant } from "@/lib/game/party/types"
 import { CopyRow } from "../../_party/copy-row"
+import { CloseRoomButton, ListedSwitch } from "../../_party/room-admin"
 import { FlagGrid, FlagTimeline, PickCell, RevealCell, stageLabel } from "./flag-board"
 import { preloadFlags } from "./flag-image"
 import { useReached } from "../../_party/round-clock"
@@ -73,7 +74,7 @@ function FlagHostRoom({ code }: { code: string }) {
   }, [api, code, secret, router])
 
   const fetcher = useCallback((known?: number) => api.getRoomView(code, known), [api, code])
-  const { data: view, error, refresh } = usePolling(fetcher, (last) => partyPollInterval(last?.round ?? null), claimed)
+  const { data: view, error, refresh } = usePolling(fetcher, (last) => partyPollInterval(last?.round ?? null), claimed, stopWhenGone)
 
   const isHost = !!view && partyErrorCode(error) !== "not_host"
   useEffect(() => {
@@ -466,6 +467,7 @@ function FlagHostRoom({ code }: { code: string }) {
               <CardTitle>방 설정</CardTitle>
             </CardHeader>
             <CardContent className="space-y-5">
+              <ListedSwitch listed={settings.listed} disabled={busy} onChange={(v) => void run(() => api.updateSettings(code, { listed: v }))} />
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between gap-3">
                   <Label htmlFor="show-puzzle">참가자 휴대폰에도 국기 보여주기</Label>
@@ -503,6 +505,9 @@ function FlagHostRoom({ code }: { code: string }) {
               <Button variant="outline" size="sm" disabled={busy} onClick={newMatch}>
                 <RotateCcw />새 경기(점수 초기화)
               </Button>
+              <div className="border-t pt-4">
+                <CloseRoomButton code={code} basePath={FLAG_BASE_PATH} onClose={() => api.closeRoom(code)} />
+              </div>
             </CardContent>
           </Card>
         </div>

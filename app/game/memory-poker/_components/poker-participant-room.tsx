@@ -9,7 +9,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { triggerRandomConfetti } from "@/lib/utils/confetti"
 import { useRoomEvents, useWakeLock } from "@/lib/buzzer/hooks"
 import { handOf, PICK_COUNT } from "@/lib/game/memory-poker"
-import { describePartyError, partyApi, partyErrorCode } from "@/lib/game/party/api"
+import { describePartyError, partyApi, isGoneError } from "@/lib/game/party/api"
 import { startPickFetch } from "@/lib/game/party/pick-fetch"
 import type { PartyEvent, PartyMyView, PartyRound, PokerPuzzle } from "@/lib/game/party/types"
 import { NameDialog, PARTY_NAME_KEY } from "../../_party/name-dialog"
@@ -33,7 +33,7 @@ export function PokerParticipantPage({ code: rawCode }: { code: string }) {
   const [savedName] = useState(() => (typeof window === "undefined" ? "" : (localStorage.getItem(PARTY_NAME_KEY) ?? "")))
 
   const handleLoadError = useCallback((e: unknown) => {
-    if (partyErrorCode(e) === "room_not_found") setFatal(describePartyError(e))
+    if (isGoneError(e)) setFatal(describePartyError(e))
     else setNotice(describePartyError(e))
   }, [])
 
@@ -60,7 +60,7 @@ export function PokerParticipantPage({ code: rawCode }: { code: string }) {
         .catch((e) => {
           if (cancelled) return
           handleLoadError(e)
-          if (partyErrorCode(e) !== "room_not_found") timer = setTimeout(load, 3000)
+          if (!isGoneError(e)) timer = setTimeout(load, 3000)
         })
     }
     load()
@@ -71,7 +71,7 @@ export function PokerParticipantPage({ code: rawCode }: { code: string }) {
   }, [api, code, handleLoadError])
 
   const sameGame = !view || view.game === "poker"
-  const joined = !!view?.joined && sameGame
+  const joined = !!view?.joined && sameGame && !fatal // 방이 닫히거나 없어지면 화면 켜짐·실시간·폴링을 모두 멈춘다
   useWakeLock(joined)
 
   const onEvent = useCallback(
