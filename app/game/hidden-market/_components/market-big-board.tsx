@@ -96,7 +96,7 @@ export function MarketBigBoard({ board, code, joinUrl, corner }: { board: Market
           <div className="grid gap-3 lg:min-h-0 lg:flex-[5] lg:grid-cols-[minmax(0,2.5fr)_minmax(0,1fr)_minmax(0,1.25fr)]">
             <section className="rounded-xl bg-white/5 p-4 lg:overflow-y-auto">
               <h2 className="mb-2 text-lg font-semibold text-white/70 lg:text-xl">{board.final ? "규칙 원문" : "규칙"}</h2>
-              <ol className="space-y-3 text-xl lg:text-2xl 2xl:text-3xl">
+              <ol className="space-y-5 text-xl lg:text-2xl 2xl:text-3xl">
                 {companies.map((name, i) => (
                   <li key={name}>
                     <span className="font-semibold">{name}</span> <RuleText segments={board.rule_texts?.[i] ?? []} className="leading-snug text-white/85" />
