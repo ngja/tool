@@ -203,8 +203,8 @@ function PriceChart({ board, stock, className }: { board: MarketBoard; stock: nu
         ),
       )}
 
-      {chart.high !== null && <Extreme dot={chart.dots[chart.high]} label="전고점" above />}
-      {chart.low !== null && <Extreme dot={chart.dots[chart.low]} label="전저점" />}
+      {chart.high !== null && <Extreme dot={chart.dots[chart.high]} above />}
+      {chart.low !== null && <Extreme dot={chart.dots[chart.low]} />}
 
       {/* 마우스 감지 띠: 라운드마다 한 칸 */}
       {chart.dots.map((d, i) => (
@@ -231,7 +231,8 @@ function PriceChart({ board, stock, className }: { board: MarketBoard; stock: nu
   )
 }
 
-function Extreme({ dot, label, above = false }: { dot: ChartDot; label: string; above?: boolean }) {
+/** 전고점(위)·전저점(아래) 가격 */
+function Extreme({ dot, above = false }: { dot: ChartDot; above?: boolean }) {
   return (
     <span
       className={cn(
@@ -241,7 +242,7 @@ function Extreme({ dot, label, above = false }: { dot: ChartDot; label: string; 
       )}
       style={{ left: `${dot.x}%`, top: `${dot.y}%` }}
     >
-      {label} {dot.price?.toLocaleString("ko-KR")}
+      {dot.price?.toLocaleString("ko-KR")}
     </span>
   )
 }
