@@ -6,7 +6,7 @@ import { createPartyRoom } from "./helpers"
 
 type Created = { code: string; host_secret: string; display_key: string }
 type Fx = { code: string; host: SupabaseClient; display: SupabaseClient; players: SupabaseClient[] }
-type TradeRes = { ok: boolean; reason?: string; cash?: number; holdings?: number[]; cooldown_ms: number }
+type TradeRes = { ok: boolean; reason?: string; cash?: number; holdings?: number[]; cost?: number[]; cooldown_ms: number }
 type SecretRes = { ok: boolean; reason?: string }
 type Board = {
   status: string
@@ -26,7 +26,7 @@ type MyView = {
   joined: boolean
   participant: { id: string; name: string } | null
   board: Board | null
-  me: { cash: number; holdings: number[]; assets: number | null; rank: number | null; secret: { round: number; stock: number } | null } | null
+  me: { cash: number; holdings: number[]; cost: number[]; assets: number | null; rank: number | null; secret: { round: number; stock: number } | null } | null
 }
 type HostView = BoardView & { host: { rules: unknown; prices: { round: number; prices: number[] }[]; live: { buy: number[]; sell: number[] } } }
 type SettleInput = { round: number; prev: number[]; prices: number[]; buy: number[]; sell: number[]; hold: number[]; hidden_next: boolean[] }
@@ -269,6 +269,23 @@ describe("숨은 규칙 거래소", () => {
     expect(rankOf(b, "S1")).toMatchObject({ rank: 2, prev_rank: 1 })
     expect(rankOf(b, "S2")).toMatchObject({ rank: 1, prev_rank: 2 })
   })
+
+  test("종목별 매입 금액: 사면 더하고, 팔면 가진 비율만큼 줄인다(평균 단가 유지)", async () => {
+    const f = await room(1)
+    await start(f)
+    const p = f.players[0]
+    expect((await my(p, f.code)).me!.cost).toEqual(flat(0))
+    expect(await trade(p, f.code, 0, 2)).toMatchObject({ ok: true, cost: arr(20000) }) // 10,000원 × 2
+    await settle(f, 1, flat(12000))
+    await sleep(2100)
+    expect(await trade(p, f.code, 0, 1)).toMatchObject({ ok: true, cost: arr(32000) }) // + 12,000원
+    await sleep(2100)
+    // 3주 중 1주를 팔면 매입 금액도 1/3 줄어든다: 32,000 − round(32,000 / 3)
+    expect(await trade(p, f.code, 0, -1)).toMatchObject({ ok: true, holdings: arr(2), cost: arr(21333) })
+    expect((await my(p, f.code)).me!.cost).toEqual(arr(21333))
+    await sleep(2100)
+    expect(await trade(p, f.code, 0, -2)).toMatchObject({ ok: true, holdings: flat(0), cost: flat(0) })
+  }, 30000)
 
   test("내보낸 참가자는 순위에서 빠지고 보유는 보유 총량에 남는다", async () => {
     const f = await room(2)

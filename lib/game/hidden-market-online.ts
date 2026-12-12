@@ -90,3 +90,20 @@ export function rankMove(prev: number | null, rank: number): { dir: "up" | "down
   if (prev === null || prev === rank) return { dir: "same", n: 0 }
   return prev > rank ? { dir: "up", n: prev - rank } : { dir: "down", n: rank - prev }
 }
+
+/**
+ * 보유 종목 수익: 평가액(수량 × 현재가), 수익 금액(평가액 − 매입 금액), 수익률(%, 소수 첫째 자리), 평균 매입가(원 단위 반올림).
+ * 보유가 없으면 null, 가격이 가려졌으면 평균 매입가만
+ */
+export function holdingReturn(
+  holding: number,
+  cost: number,
+  price: number | null,
+): { value: number | null; profit: number | null; pct: number | null; avg: number } | null {
+  if (holding <= 0) return null
+  const avg = Math.round(cost / holding)
+  if (price === null) return { value: null, profit: null, pct: null, avg }
+  const value = holding * price
+  const profit = value - cost
+  return { value, profit, pct: cost > 0 ? Math.round((profit / cost) * 1000) / 10 : 0, avg }
+}

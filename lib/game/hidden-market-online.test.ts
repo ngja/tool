@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest"
 import { nextPrices, type Rule } from "./hidden-market"
 import { STOCK_COUNT } from "./hidden-market"
-import { changeOf, cooldownLeft, MAX_TRADE_QTY, maxBuy, priceChart, rankMove, runSettlement, toRoundInput } from "./hidden-market-online"
+import { changeOf, cooldownLeft, holdingReturn, MAX_TRADE_QTY, maxBuy, priceChart, rankMove, runSettlement, toRoundInput } from "./hidden-market-online"
 import type { MarketSettleInput } from "./party/types"
 
 const flat = (p: number) => Array(STOCK_COUNT).fill(p)
@@ -147,6 +147,17 @@ describe("rankMove", () => {
     expect(rankMove(1, 4)).toEqual({ dir: "down", n: 3 })
     expect(rankMove(2, 2)).toEqual({ dir: "same", n: 0 })
     expect(rankMove(null, 2)).toEqual({ dir: "same", n: 0 })
+  })
+})
+
+describe("holdingReturn", () => {
+  test("평가액·수익 금액·수익률(소수 첫째 자리)·평균 매입가", () => {
+    expect(holdingReturn(3, 30000, 12000)).toEqual({ value: 36000, profit: 6000, pct: 20, avg: 10000 })
+    expect(holdingReturn(2, 21333, 9000)).toEqual({ value: 18000, profit: -3333, pct: -15.6, avg: 10667 })
+  })
+  test("보유가 없거나 가격이 가려졌으면 계산하지 않는다(평균 매입가는 보유가 있으면 알려 준다)", () => {
+    expect(holdingReturn(0, 0, 12000)).toBeNull()
+    expect(holdingReturn(2, 20000, null)).toEqual({ value: null, profit: null, pct: null, avg: 10000 })
   })
 })
 

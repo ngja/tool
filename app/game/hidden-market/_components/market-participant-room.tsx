@@ -11,7 +11,7 @@ import { Input } from "@/components/ui/input"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { cn } from "@/lib/utils"
 import { useRoomEvents, useWakeLock } from "@/lib/buzzer/hooks"
-import { cooldownLeft, MARKET_BASE_PATH, MAX_TRADE_QTY, maxBuy } from "@/lib/game/hidden-market-online"
+import { cooldownLeft, holdingReturn, MARKET_BASE_PATH, MAX_TRADE_QTY, maxBuy } from "@/lib/game/hidden-market-online"
 import { describePartyError, isGoneError, partyApi, partyErrorCode } from "@/lib/game/party/api"
 import { useRemainingSeconds } from "@/lib/game/party/hooks"
 import type { MarketBoard, MarketMyView, PartyEvent, TradeResult } from "@/lib/game/party/types"
@@ -278,7 +278,7 @@ function Trading({
       if (res.ok) {
         setLastOkAt(Date.now())
         setNow(Date.now())
-        onView((v) => (v?.me ? { ...v, me: { ...v.me, cash: res.cash, holdings: res.holdings } } : v))
+        onView((v) => (v?.me ? { ...v, me: { ...v.me, cash: res.cash, holdings: res.holdings, cost: res.cost } } : v))
         setMessage({ text: `${companies[selected]} ${Math.abs(signed)}주 ${signed > 0 ? "샀어요" : "팔았어요"}`, tone: "good" })
       } else {
         if (res.reason === "too_soon") setLastOkAt(Date.now() - (2000 - res.cooldown_ms))
@@ -361,6 +361,7 @@ function Trading({
             {companies.map((name, i) => {
               const held = me.holdings[i] ?? 0
               const p = prices[i]
+              const ret = holdingReturn(held, me.cost?.[i] ?? 0, p)
               return (
                 <li key={name}>
                   <button
@@ -374,11 +375,14 @@ function Trading({
                   >
                     <span className="min-w-0 space-y-0.5">
                       <span className="block truncate font-medium">{name}</span>
-                      {held > 0 ? (
-                        <span className="flex flex-wrap items-center gap-1.5">
-                          <Badge className="px-1.5 py-0 text-sm font-bold tabular-nums">{held.toLocaleString("ko-KR")}주</Badge>
-                          <span className="text-xs tabular-nums text-muted-foreground">{p === null ? "평가 비공개" : `≈ ${formatWon(held * p)}`}</span>
-                        </span>
+                      {held > 0 && ret ? (
+                        <>
+                          <span className="flex flex-wrap items-center gap-1.5">
+                            <Badge className="px-1.5 py-0 text-sm font-bold tabular-nums">{held.toLocaleString("ko-KR")}주</Badge>
+                            <span className="text-xs tabular-nums text-muted-foreground">{ret.value === null ? "평가 비공개" : `≈ ${formatWon(ret.value)}`}</span>
+                          </span>
+                          {ret.profit !== null && ret.pct !== null && <ProfitLine profit={ret.profit} pct={ret.pct} />}
+                        </>
                       ) : (
                         <span className="block text-xs text-muted-foreground">보유 없음</span>
                       )}
@@ -396,6 +400,7 @@ function Trading({
                 <span className="font-semibold">{companies[selected]}</span>
                 <span className="text-xs text-muted-foreground">
                   {price === null ? "가격 비공개(실제 가격으로 체결돼요)" : `현재가 ${formatWon(price)}`} · 보유 {holding}주
+                  {holding > 0 && ` · 평균 매입가 ${formatWon(Math.round((me.cost?.[selected] ?? 0) / holding))}`}
                 </span>
               </div>
               <div className="flex items-center gap-2">
@@ -530,3 +535,21 @@ function Finished({ board, meId, me }: { board: MarketBoard; meId: string | null
     </>
   )
 }
+
+/** 수익 금액과 수익률: 이익은 빨강, 손실은 파랑(증권사 앱과 같은 색) */
+function ProfitLine({ profit, pct }: { profit: number; pct: number }) {
+  const sign = profit > 0 ? "+" : profit < 0 ? "-" : ""
+  return (
+    <span
+      className={cn(
+        "block text-xs font-semibold tabular-nums",
+        profit > 0 ? "text-red-600 dark:text-red-400" : profit < 0 ? "text-blue-600 dark:text-blue-400" : "text-muted-foreground",
+      )}
+    >
+      {sign}
+      {formatWon(Math.abs(profit))} ({sign}
+      {Math.abs(pct)}%)
+    </span>
+  )
+}
+

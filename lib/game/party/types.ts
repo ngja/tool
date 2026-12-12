@@ -232,6 +232,8 @@ export type MarketHostView = MarketBoardView & {
 export type MarketMe = {
   cash: number
   holdings: number[]
+  /** 종목별 매입 금액(평균 단가 방식: 팔면 판 비율만큼 줄어든다) */
+  cost: number[]
   /** 시크릿 라운드에는 null */
   assets: number | null
   rank: number | null
@@ -260,7 +262,7 @@ export type MarketSettleInput = {
 }
 
 export type TradeResult =
-  | { ok: true; cash: number; holdings: number[]; cooldown_ms: number }
+  | { ok: true; cash: number; holdings: number[]; cost: number[]; cooldown_ms: number }
   | { ok: false; reason: "closed" | "too_soon" | "no_cash" | "no_shares" | "invalid"; cooldown_ms: number }
 
 export type SecretResult = { ok: true } | { ok: false; reason: "used" | "last_round" | "closed" | "invalid" }
