@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest"
 import { nextPrices, type Rule } from "./hidden-market"
 import { STOCK_COUNT } from "./hidden-market"
-import { changeOf, cooldownLeft, MAX_TRADE_QTY, maxBuy, runSettlement, toRoundInput } from "./hidden-market-online"
+import { changeOf, cooldownLeft, MAX_TRADE_QTY, maxBuy, priceChart, runSettlement, toRoundInput } from "./hidden-market-online"
 import type { MarketSettleInput } from "./party/types"
 
 const flat = (p: number) => Array(STOCK_COUNT).fill(p)
@@ -106,3 +106,38 @@ describe("cooldownLeft / maxBuy", () => {
     expect(maxBuy(1_000_000_000, 100)).toBe(MAX_TRADE_QTY)
   })
 })
+
+describe("priceChart", () => {
+  const pts = (...prices: (number | null)[]) => prices.map((price, i) => ({ round: i + 1, price }))
+
+  test("가로는 전체 라운드 기준: 1라운드 왼쪽 끝, 최종가 오른쪽 끝, 진행한 만큼만 쓴다", () => {
+    const c = priceChart(pts(10000, 11000, 12000), 16)
+    expect(c.dots.map((d) => d.x)).toEqual([0, 6.25, 12.5])
+    const full = priceChart(pts(...Array(17).fill(10000).map((v, i) => v + i * 100)), 16)
+    expect(full.dots[8].x).toBe(50)
+    expect(full.dots[16].x).toBe(100)
+  })
+
+  test("세로는 높은 가격이 위(작은 y), 같은 가격뿐이면 가운데", () => {
+    const c = priceChart(pts(10000, 20000), 8)
+    expect(c.dots[1].y!).toBeLessThan(c.dots[0].y!)
+    expect(c.dots[0].y!).toBeLessThanOrEqual(100)
+    expect(c.dots[1].y!).toBeGreaterThanOrEqual(0)
+    expect(priceChart(pts(10000, 10000), 8).dots.map((d) => d.y)).toEqual([50, 50])
+  })
+
+  test("가려진 라운드는 점이 없고(y null) 선이 끊긴다", () => {
+    const c = priceChart(pts(10000, null, null, 12000, 13000), 8)
+    expect(c.dots.map((d) => d.y === null)).toEqual([false, true, true, false, false])
+    expect(c.runs).toEqual([[0], [3, 4]])
+  })
+
+  test("전고점·전저점은 공개된 가격 중 가장 높은·낮은 점 하나씩(같으면 먼저 나온 것)", () => {
+    const c = priceChart(pts(10000, 15000, null, 8000, 15000, 12000), 8)
+    expect(c.high).toBe(1)
+    expect(c.low).toBe(3)
+    expect(priceChart(pts(10000, 10000), 8)).toMatchObject({ high: null, low: null })
+    expect(priceChart(pts(10000), 8)).toMatchObject({ high: null, low: null })
+  })
+})
+

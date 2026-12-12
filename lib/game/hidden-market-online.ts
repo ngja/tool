@@ -51,3 +51,37 @@ export const MAX_TRADE_QTY = 1_000_000
 export function maxBuy(cash: number, price: number): number {
   return price > 0 ? Math.min(MAX_TRADE_QTY, Math.floor(cash / price)) : 0
 }
+
+export type ChartDot = { round: number; price: number | null; x: number; y: number | null }
+export type PriceChart = { dots: ChartDot[]; runs: number[][]; high: number | null; low: number | null }
+
+/**
+ * 전광판 가격 그래프 좌표(0~100, 퍼센트). 가로는 전체 라운드 기준이라 1라운드가 왼쪽 끝, 최종가(rounds + 1)가 오른쪽 끝이고
+ * 진행한 만큼만 쓴다. 세로는 위아래 22% 를 전고점·전저점 글자 자리로 남긴다.
+ * runs 는 이어 그릴 점 번호 묶음(가려진 라운드에서 끊김), high·low 는 공개된 가격 중 가장 높은·낮은 점(같으면 먼저 나온 것)
+ */
+export function priceChart(points: { round: number; price: number | null }[], rounds: number): PriceChart {
+  const known = points.flatMap((p) => (p.price === null ? [] : [p.price]))
+  const min = known.length ? Math.min(...known) : 0
+  const max = known.length ? Math.max(...known) : 0
+  const dots = points.map(({ round, price }) => ({
+    round,
+    price,
+    x: ((round - 1) / Math.max(1, rounds)) * 100,
+    y: price === null ? null : max === min ? 50 : 22 + (1 - (price - min) / (max - min)) * 56,
+  }))
+  const runs: number[][] = []
+  dots.forEach((d, i) => {
+    if (d.y === null) return
+    if (i > 0 && dots[i - 1].y !== null && runs.length) runs[runs.length - 1].push(i)
+    else runs.push([i])
+  })
+  const extremes = known.length >= 2 && max > min
+  return {
+    dots,
+    runs,
+    high: extremes ? points.findIndex((p) => p.price === max) : null,
+    low: extremes ? points.findIndex((p) => p.price === min) : null,
+  }
+}
+

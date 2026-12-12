@@ -1,13 +1,13 @@
 "use client"
 
-import type { ReactNode } from "react"
+import { useState, type ReactNode } from "react"
 import { QRCodeSVG } from "qrcode.react"
 import { Lock } from "lucide-react"
 import { cn } from "@/lib/utils"
-import { changeOf } from "@/lib/game/hidden-market-online"
+import { changeOf, priceChart, type ChartDot } from "@/lib/game/hidden-market-online"
 import { useRemainingSeconds } from "@/lib/game/party/hooks"
 import type { MarketBoard } from "@/lib/game/party/types"
-import { currentPrices, formatWon, nextRevealRound, RuleText, seriesOf, Sparkline } from "./market-online"
+import { currentPrices, formatWon, nextRevealRound, RuleText } from "./market-online"
 
 const formatClock = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`
 
@@ -86,7 +86,7 @@ export function MarketBigBoard({ board, code, joinUrl, corner }: { board: Market
                       )}
                     </div>
                   )}
-                  <Sparkline values={seriesOf(board, i)} className={cn("h-8 w-full lg:h-10", up ? "text-red-400" : down ? "text-sky-400" : "text-white/60")} />
+                  <PriceChart board={board} stock={i} className={cn("min-h-16 flex-1", up ? "text-red-400" : down ? "text-sky-400" : "text-white/60")} />
                 </div>
               )
             })}
@@ -153,3 +153,96 @@ export function MarketBigBoard({ board, code, joinUrl, corner }: { board: Market
     </div>
   )
 }
+
+const roundLabel = (d: ChartDot, rounds: number) => (d.round > rounds ? "최종" : `${d.round}라운드`)
+/** 점 근처 글자의 가로 정렬: 양 끝에서는 안쪽으로 */
+const alignX = (x: number) => (x < 12 ? "translate-x-0" : x > 88 ? "-translate-x-full" : "-translate-x-1/2")
+
+/**
+ * 종목 가격 그래프: 가로는 전체 라운드 기준(진행한 만큼만), 라운드마다 점, 전고점·전저점 표시,
+ * 마우스를 올리면 그 라운드 가격. 점·글자는 HTML 로 올려 늘어나지 않게 한다
+ */
+function PriceChart({ board, stock, className }: { board: MarketBoard; stock: number; className?: string }) {
+  const [hover, setHover] = useState<number | null>(null)
+  const chart = priceChart(
+    board.history.map((h) => ({ round: h.round, price: h.prices[stock] })),
+    board.rounds,
+  )
+  const last = chart.dots.length - 1
+  const hovered = hover === null ? null : chart.dots[hover]
+
+  return (
+    <div className={cn("relative", className)} onMouseLeave={() => setHover(null)}>
+      <svg className="absolute inset-0 h-full w-full overflow-visible" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden>
+        {chart.runs
+          .filter((r) => r.length > 1)
+          .map((r, k) => (
+            <polyline
+              key={k}
+              points={r.map((i) => `${chart.dots[i].x},${chart.dots[i].y}`).join(" ")}
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinejoin="round"
+              vectorEffect="non-scaling-stroke"
+            />
+          ))}
+      </svg>
+
+      {chart.dots.map((d, i) =>
+        d.y === null ? null : (
+          <span
+            key={i}
+            className={cn(
+              "pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 rounded-full bg-current",
+              i === last ? "size-2.5 lg:size-3" : "size-1.5 lg:size-2",
+              hover === i && "ring-2 ring-white",
+            )}
+            style={{ left: `${d.x}%`, top: `${d.y}%` }}
+          />
+        ),
+      )}
+
+      {chart.high !== null && <Extreme dot={chart.dots[chart.high]} label="전고점" above />}
+      {chart.low !== null && <Extreme dot={chart.dots[chart.low]} label="전저점" />}
+
+      {/* 마우스 감지 띠: 라운드마다 한 칸 */}
+      {chart.dots.map((d, i) => (
+        <span
+          key={`hit-${i}`}
+          className="absolute inset-y-0 -translate-x-1/2"
+          style={{ left: `${d.x}%`, width: `${100 / Math.max(1, board.rounds)}%` }}
+          onMouseEnter={() => setHover(i)}
+        />
+      ))}
+
+      {hovered && (
+        <span
+          className={cn(
+            "pointer-events-none absolute z-10 -translate-y-[calc(100%+8px)] whitespace-nowrap rounded-md bg-white px-2 py-1 text-sm font-medium text-slate-900 shadow-lg",
+            alignX(hovered.x),
+          )}
+          style={{ left: `${hovered.x}%`, top: `${hovered.y ?? 50}%` }}
+        >
+          {roundLabel(hovered, board.rounds)} · {hovered.price === null ? "비공개" : formatWon(hovered.price)}
+        </span>
+      )}
+    </div>
+  )
+}
+
+function Extreme({ dot, label, above = false }: { dot: ChartDot; label: string; above?: boolean }) {
+  return (
+    <span
+      className={cn(
+        "pointer-events-none absolute whitespace-nowrap text-xs font-medium tabular-nums text-white/80 lg:text-sm",
+        above ? "-translate-y-[calc(100%+6px)]" : "translate-y-[6px]",
+        alignX(dot.x),
+      )}
+      style={{ left: `${dot.x}%`, top: `${dot.y}%` }}
+    >
+      {label} {dot.price?.toLocaleString("ko-KR")}
+    </span>
+  )
+}
+
