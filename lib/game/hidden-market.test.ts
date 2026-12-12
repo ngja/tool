@@ -1,5 +1,36 @@
 import { describe, expect, test } from "vitest"
-import { applyChange, nextPrice, nextPrices, type Rule, type RoundInput, stageAt, STOCK_COUNT } from "./hidden-market"
+import {
+  applyChange,
+  assignStages,
+  COMPANY_NAMES,
+  fullRuleText,
+  generateMarket,
+  MIN_PRICE,
+  nextPrice,
+  nextPrices,
+  PATTERN_SHAPES,
+  type Piece,
+  type Rule,
+  type RoundInput,
+  ruleSource,
+  ruleTextsByStage,
+  simulateNoTrade,
+  stageAt,
+  START_PRICE,
+  STOCK_COUNT,
+} from "./hidden-market"
+
+/** 테스트용 시드 난수(mulberry32) */
+function seeded(seed: number): () => number {
+  let a = seed >>> 0
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0
+    let t = a
+    t = Math.imul(t ^ (t >>> 15), t | 1)
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+  }
+}
 
 /** i 번째만 v 이고 나머지는 fill 인 길이 7 배열 */
 function at<T>(i: number, v: T, fill: T): T[]
@@ -117,5 +148,150 @@ describe("stageAt", () => {
     expect(stageAt(9, rounds)).toBe(3)
     expect(stageAt(10, rounds)).toBe(4)
     expect(stageAt(12, rounds)).toBe(4)
+  })
+})
+
+const NAMES = ["가람상사", "나래통신", "다솜식품", "라온건설", "마루제약", "바다해운", "사랑전자"]
+const TARGETED = new Set(["follow", "secret", "buyCompare", "sellPressure"])
+const pctOk = (n: number) => Number.isInteger(n) && n >= 5 && n <= 25
+const wonOk = (n: number) => n >= 500 && n <= 2000 && n % 100 === 0
+
+describe("generateMarket", () => {
+  test("회사 7개, 서로 다른 틀 7개, 대상 종목과 숫자 범위", () => {
+    for (let seed = 1; seed <= 200; seed++) {
+      const m = generateMarket(6, seeded(seed))
+      expect(new Set(m.companies).size).toBe(STOCK_COUNT)
+      for (const c of m.companies) expect(COMPANY_NAMES).toContain(c)
+      expect(new Set(m.rules.map((r) => r.kind)).size).toBe(STOCK_COUNT)
+      m.rules.forEach((rule, self) => {
+        if ("target" in rule) {
+          expect(rule.target).toBeGreaterThanOrEqual(0)
+          expect(rule.target).toBeLessThan(STOCK_COUNT)
+          if (TARGETED.has(rule.kind)) expect(rule.target).not.toBe(self)
+        }
+        switch (rule.kind) {
+          case "breadth":
+            expect(rule.up >= 3 && rule.up <= 5 && rule.down >= 3 && rule.down <= 5).toBe(true)
+            expect(pctOk(rule.upPct) && pctOk(rule.downPct)).toBe(true)
+            break
+          case "follow":
+            expect(pctOk(rule.pct)).toBe(true)
+            break
+          case "holdChange":
+            expect(rule.perShare >= 100 && rule.perShare <= 300 && rule.perShare % 10 === 0).toBe(true)
+            break
+          case "pattern":
+            expect(PATTERN_SHAPES.map((s) => s.name)).toContain(rule.shape)
+            break
+          case "secret":
+            expect(pctOk(rule.pct) && wonOk(rule.won)).toBe(true)
+            break
+          case "buyCompare":
+            expect(wonOk(rule.up) && wonOk(rule.down)).toBe(true)
+            break
+          case "holdRange":
+            expect(wonOk(rule.won)).toBe(true)
+            break
+          case "sellPressure":
+            expect(pctOk(rule.downPct) && pctOk(rule.upPct)).toBe(true)
+            break
+          case "priceBand":
+            expect(rule.level >= 12000 && rule.level <= 20000 && rule.level % 1000 === 0).toBe(true)
+            expect(pctOk(rule.downPct) && pctOk(rule.upPct)).toBe(true)
+            break
+        }
+      })
+    }
+  })
+
+  test("보유 총량 범위 구간은 참가자 수에 비례", () => {
+    for (const n of [5, 8]) {
+      for (let seed = 1; seed <= 300; seed++) {
+        const rule = generateMarket(n, seeded(seed)).rules.find((r) => r.kind === "holdRange")
+        if (rule?.kind !== "holdRange") continue
+        expect(rule.min).toBeGreaterThanOrEqual(n)
+        expect(rule.max).toBeLessThanOrEqual(n * 6)
+        expect(rule.max).toBeGreaterThan(rule.min)
+      }
+    }
+  })
+
+  test("거래가 없어도 망가지지 않는다", () => {
+    for (let seed = 1; seed <= 200; seed++) {
+      const prices = simulateNoTrade(generateMarket(6, seeded(seed)).rules, 12)
+      expect(prices.filter((p) => p === MIN_PRICE).length).toBeLessThanOrEqual(4)
+      expect(Math.max(...prices)).toBeLessThanOrEqual(START_PRICE * 100)
+    }
+  })
+})
+
+describe("규칙 글", () => {
+  test("원문이 자연스러운 문장", () => {
+    expect(fullRuleText(ruleSource({ kind: "follow", target: 1, pct: 10, inverse: false }, 0, NAMES))).toBe(
+      "나래통신의 가격이 지난번에 올랐으면 +10%, 그렇지 않으면 -10%",
+    )
+    expect(fullRuleText(ruleSource({ kind: "secret", target: 3, pct: 13, won: 1000 }, 0, NAMES))).toBe(
+      "라온건설에 시크릿이 걸려 있으면 +13%, 그렇지 않으면 -1,000원",
+    )
+    expect(fullRuleText(ruleSource({ kind: "holdRange", min: 10, max: 30, won: 1500 }, 6, NAMES))).toBe(
+      "사랑전자의 보유 총량이 10주 이상 30주 이하이면 +1,500원, 그렇지 않으면 -1,500원",
+    )
+    expect(fullRuleText(ruleSource({ kind: "holdChange", target: 2, perShare: 200, follow: false }, 0, NAMES))).toBe(
+      "다솜식품의 보유 총량이 늘어난 만큼 1주당 -200원, 줄어든 만큼 1주당 +200원",
+    )
+  })
+
+  test("단계 글에 안 열린 칸 글자가 없다", () => {
+    for (let seed = 1; seed <= 50; seed++) {
+      const random = seeded(seed)
+      const m = generateMarket(6, random)
+      const sources = assignStages(
+        m.rules.map((r, i) => ruleSource(r, i, m.companies)),
+        seeded(seed + 1000),
+      )
+      const texts = ruleTextsByStage(sources)
+      expect(texts).toHaveLength(5)
+      for (let s = 0; s <= 4; s++) {
+        sources.forEach((pieces, i) => {
+          const segs = texts[s][i]
+          expect(segs).toHaveLength(pieces.length)
+          pieces.forEach((piece, k) => {
+            if (piece.stage === undefined || piece.stage <= s) expect(segs[k]).toEqual({ t: piece.text })
+            else expect(segs[k]).toEqual({ t: "", k: piece.stage === s + 1 ? "next" : "hidden" })
+          })
+        })
+      }
+    }
+  })
+
+  test("generateMarket 의 단계 글도 같은 방식으로 가려져 있다", () => {
+    const m = generateMarket(6, seeded(7))
+    expect(m.ruleTexts).toHaveLength(5)
+    for (const segs of m.ruleTexts[4]) for (const seg of segs) expect(seg.k).toBeUndefined()
+    for (const segs of m.ruleTexts[0]) for (const seg of segs) if (seg.k) expect(seg.t).toBe("")
+  })
+
+  test("단계 분배", () => {
+    for (let seed = 1; seed <= 100; seed++) {
+      const m = generateMarket(6, seeded(seed))
+      const sources = assignStages(m.rules.map((r, i) => ruleSource(r, i, m.companies)), seeded(seed + 500))
+      const slots: Piece[] = sources.flat().filter((p) => p.stage !== undefined)
+      // 처음부터 다 드러난 규칙은 없다
+      for (const pieces of sources) expect(pieces.some((p) => (p.stage ?? 0) >= 1)).toBe(true)
+      // 단계 1~4 마다 적어도 한 칸이 새로 열린다
+      for (let s = 1; s <= 4; s++) expect(slots.some((p) => p.stage === s)).toBe(true)
+      const visible = slots.filter((p) => p.stage === 0).length / slots.length
+      expect(visible).toBeGreaterThanOrEqual(0.25)
+      expect(visible).toBeLessThanOrEqual(0.45)
+    }
+  })
+
+  test("그래프 모양 규칙은 마지막 단계에 변동 수열을 보여 준다", () => {
+    const rule: Rule = { kind: "pattern", shape: "산", steps: [20, -10, -10] }
+    const pieces = ruleSource(rule, 0, NAMES)
+    expect(fullRuleText(pieces)).toBe("주가 그래프가 산 모양을 반복해서 그린다 (+20% → -10% → -10%)")
+    const staged = assignStages([pieces, ...NAMES.slice(1).map((_, i) => ruleSource({ kind: "priceBand", level: 15000, downPct: 10, upPct: 5 }, i + 1, NAMES))], seeded(3))
+    const steps = staged[0].find((p) => p.text === "+20% → -10% → -10%")
+    expect(steps?.stage).toBe(4)
   })
 })

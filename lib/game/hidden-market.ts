@@ -122,3 +122,229 @@ export function nextPrice(rule: Rule, self: number, input: RoundInput): number {
 export function nextPrices(rules: Rule[], input: RoundInput): number[] {
   return rules.map((rule, i) => nextPrice(rule, i, input))
 }
+
+// ── 규칙 생성 ────────────────────────────────────────────────
+
+/** 가상의 회사 이름. 방마다 7개를 무작위로 고른다 */
+export const COMPANY_NAMES = [
+  "별빛제약",
+  "파도해운",
+  "구름통신",
+  "단풍식품",
+  "바위건설",
+  "번개모터스",
+  "솔잎에너지",
+  "달빛게임즈",
+  "은하항공",
+  "모래유통",
+  "물결은행",
+  "불꽃화학",
+  "노을전자",
+  "햇살바이오",
+  "여울로봇",
+  "산들패션",
+]
+
+/** 그래프 모양 규칙의 모양과 라운드별 변동(%). 한 바퀴 돌았을 때 크게 오르거나 내리지 않게 맞춘다 */
+export const PATTERN_SHAPES: { name: string; steps: number[] }[] = [
+  { name: "지그재그", steps: [15, -12] },
+  { name: "계단", steps: [10, 10, -18] },
+  { name: "산", steps: [20, 10, -15, -15] },
+  { name: "골짜기", steps: [-15, -10, 15, 15] },
+  { name: "W", steps: [-15, 15, -15, 20] },
+  { name: "M", steps: [15, -15, 15, -15] },
+  { name: "번개", steps: [25, -10, -10] },
+]
+
+const ALL_KINDS: RuleKind[] = ["breadth", "follow", "holdChange", "pattern", "secret", "buyCompare", "holdRange", "sellPressure", "priceBand"]
+
+function shuffle<T>(items: T[], random: () => number): T[] {
+  const a = [...items]
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(random() * (i + 1))
+    ;[a[i], a[j]] = [a[j], a[i]]
+  }
+  return a
+}
+
+const intIn = (random: () => number, min: number, max: number, step = 1) =>
+  min + step * Math.floor(random() * (Math.floor((max - min) / step) + 1))
+
+/** 자기 자신이 아닌 종목 */
+const otherThan = (self: number, random: () => number) => {
+  const t = intIn(random, 0, STOCK_COUNT - 2)
+  return t >= self ? t + 1 : t
+}
+
+function makeRule(kind: RuleKind, self: number, players: number, random: () => number): Rule {
+  const pct = () => intIn(random, 5, 25)
+  const won = () => intIn(random, 500, 2000, 100)
+  switch (kind) {
+    case "breadth":
+      return { kind, up: intIn(random, 3, 5), upPct: pct(), down: intIn(random, 3, 5), downPct: pct() }
+    case "follow":
+      return { kind, target: otherThan(self, random), pct: pct(), inverse: random() < 0.3 }
+    case "holdChange":
+      return { kind, target: random() < 0.5 ? self : otherThan(self, random), perShare: intIn(random, 100, 300, 10), follow: random() < 0.3 }
+    case "pattern": {
+      const shape = PATTERN_SHAPES[intIn(random, 0, PATTERN_SHAPES.length - 1)]
+      return { kind, shape: shape.name, steps: [...shape.steps] }
+    }
+    case "secret":
+      return { kind, target: otherThan(self, random), pct: pct(), won: won() }
+    case "buyCompare":
+      return { kind, target: otherThan(self, random), up: won(), down: won() }
+    case "holdRange": {
+      const n = Math.max(1, players)
+      const min = Math.max(1, Math.round(n * (1 + random())))
+      const max = min + Math.max(1, Math.round(n * (2 + 2 * random())))
+      return { kind, min, max, won: won() }
+    }
+    case "sellPressure":
+      return { kind, target: otherThan(self, random), downPct: pct(), upPct: pct() }
+    case "priceBand":
+      return { kind, level: intIn(random, 12000, 20000, 1000), downPct: pct(), upPct: pct() }
+  }
+}
+
+/** 거래가 하나도 없을 때 rounds 라운드가 지난 뒤의 가격(생성기 건전성 검사용) */
+export function simulateNoTrade(rules: Rule[], rounds: number): number[] {
+  const zeros = Array(STOCK_COUNT).fill(0)
+  let prev = Array(STOCK_COUNT).fill(START_PRICE)
+  let prices = prev
+  for (let round = 1; round <= rounds; round++) {
+    const next = nextPrices(rules, { round, prev, prices, buy: zeros, sell: zeros, hold: zeros, hiddenNext: Array(STOCK_COUNT).fill(false) })
+    prev = prices
+    prices = next
+  }
+  return prices
+}
+
+const broken = (rules: Rule[]) => {
+  const prices = simulateNoTrade(rules, 12)
+  return prices.filter((p) => p === MIN_PRICE).length > 4 || Math.max(...prices) > START_PRICE * 100
+}
+
+// ── 규칙 글 ──────────────────────────────────────────────────
+
+/** 규칙 글 조각. stage 가 있으면 빈칸이 될 수 있는 칸(열리는 단계 0..4), 없으면 고정 글자. final 칸은 마지막 단계에 연다 */
+export type Piece = { text: string; stage?: number; final?: boolean }
+/** 화면용 조각. hidden(빈칸)·next(다음 단계에 열릴 빈칸)는 글자가 없다 */
+export type Segment = { t: string; k?: "hidden" | "next" }
+
+const fixed = (text: string): Piece => ({ text })
+const slot = (text: string): Piece => ({ text, stage: 0 })
+const signedPct = (n: number) => `${n > 0 ? "+" : ""}${n}%`
+const signedWon = (n: number) => `${n > 0 ? "+" : n < 0 ? "-" : ""}${Math.abs(n).toLocaleString("ko-KR")}원`
+
+/** 규칙 원문 조각. 칸은 모두 stage 0 으로 만들고 assignStages 가 단계를 정한다 */
+export function ruleSource(rule: Rule, self: number, companies: string[]): Piece[] {
+  const name = (i: number) => companies[i]
+  switch (rule.kind) {
+    case "breadth":
+      return [
+        fixed("지난번에 "), slot("오른"), fixed(" 종목이 "), slot(String(rule.up)), fixed("개 이상이면 "), slot(signedPct(rule.upPct)),
+        fixed(", "), slot("내린"), fixed(" 종목이 "), slot(String(rule.down)), fixed("개 이상이면 "), slot(signedPct(-rule.downPct)),
+      ]
+    case "follow": {
+      const [a, b] = rule.inverse ? [-rule.pct, rule.pct] : [rule.pct, -rule.pct]
+      return [slot(name(rule.target)), fixed("의 가격이 지난번에 "), slot("올랐으면"), fixed(" "), slot(signedPct(a)), fixed(", 그렇지 않으면 "), slot(signedPct(b))]
+    }
+    case "holdChange": {
+      const sign = rule.follow ? 1 : -1
+      return [
+        slot(name(rule.target)), fixed("의 보유 총량이 "), slot("늘어난"), fixed(" 만큼 1주당 "), slot(signedWon(sign * rule.perShare)),
+        fixed(", 줄어든 만큼 1주당 "), slot(signedWon(-sign * rule.perShare)),
+      ]
+    }
+    case "pattern":
+      return [fixed("주가 그래프가 "), slot(rule.shape), fixed(" 모양을 반복해서 그린다 ("), { text: rule.steps.map(signedPct).join(" → "), stage: 0, final: true }, fixed(")")]
+    case "secret":
+      return [slot(name(rule.target)), fixed("에 "), slot("시크릿이 걸려 있으면"), fixed(" "), slot(signedPct(rule.pct)), fixed(", 그렇지 않으면 "), slot(signedWon(-rule.won))]
+    case "buyCompare":
+      return [
+        fixed(`${name(self)}의 `), slot("매수량"), fixed("이 "), slot(name(rule.target)), fixed("의 매수량보다 많으면 "), slot(signedWon(rule.up)),
+        fixed(", 그렇지 않으면 "), slot(signedWon(-rule.down)),
+      ]
+    case "holdRange":
+      return [
+        fixed(`${name(self)}의 보유 총량이 `), slot(String(rule.min)), fixed("주 이상 "), slot(String(rule.max)), fixed("주 이하이면 "), slot(signedWon(rule.won)),
+        fixed(", 그렇지 않으면 "), slot(signedWon(-rule.won)),
+      ]
+    case "sellPressure":
+      return [slot(name(rule.target)), fixed("의 "), slot("매도량이 매수량보다 많으면"), fixed(" "), slot(signedPct(-rule.downPct)), fixed(", 그렇지 않으면 "), slot(signedPct(rule.upPct))]
+    case "priceBand":
+      return [fixed("주가가 "), slot(signedWon(rule.level).slice(1)), fixed(" 이상이면 "), slot(signedPct(-rule.downPct)), fixed(", 그렇지 않으면 "), slot(signedPct(rule.upPct))]
+  }
+}
+
+export function fullRuleText(pieces: Piece[]): string {
+  return pieces.map((p) => p.text).join("")
+}
+
+/**
+ * 칸마다 열리는 단계를 정한다: 약 1/3 은 처음부터(0), 나머지는 1~4 에 고루.
+ * 규칙마다 적어도 한 칸은 처음에 가리고, final 칸(그래프 수열)은 4단계에 연다
+ */
+export function assignStages(sources: Piece[][], random: () => number = Math.random): Piece[][] {
+  const out = sources.map((pieces) => pieces.map((p) => ({ ...p })))
+  const refs: { rule: number; piece: number }[] = []
+  out.forEach((pieces, rule) => pieces.forEach((p, piece) => p.stage !== undefined && !p.final && refs.push({ rule, piece })))
+  const finals = out.flatMap((pieces) => pieces.filter((p) => p.final))
+  for (const p of finals) p.stage = 4
+  const total = refs.length + finals.length
+
+  // 규칙마다 하나씩 반드시 가릴 칸(final 칸이 있는 규칙은 이미 가려짐)
+  const mustHide = new Set<string>()
+  out.forEach((pieces, rule) => {
+    if (pieces.some((p) => p.final)) return
+    const mine = refs.filter((r) => r.rule === rule)
+    if (mine.length === 0) return
+    const pick = mine[Math.floor(random() * mine.length)]
+    mustHide.add(`${pick.rule}:${pick.piece}`)
+  })
+
+  const pool = shuffle(refs, random)
+  const visibleTarget = Math.round(total / 3)
+  const visible = pool.filter((r) => !mustHide.has(`${r.rule}:${r.piece}`)).slice(0, visibleTarget)
+  const visibleKeys = new Set(visible.map((r) => `${r.rule}:${r.piece}`))
+  const hidden = shuffle(
+    pool.filter((r) => !visibleKeys.has(`${r.rule}:${r.piece}`)),
+    random,
+  )
+  for (const r of visible) out[r.rule][r.piece].stage = 0
+  hidden.forEach((r, i) => {
+    out[r.rule][r.piece].stage = 1 + (i % 4)
+  })
+  return out
+}
+
+/** [단계 0..4][종목] 화면용 규칙 글. 아직 안 열린 칸은 글자를 넣지 않는다(서버에 보내도 새지 않게) */
+export function ruleTextsByStage(sources: Piece[][]): Segment[][][] {
+  return [0, 1, 2, 3, 4].map((s) =>
+    sources.map((pieces) =>
+      pieces.map((p): Segment => {
+        if (p.stage === undefined || p.stage <= s) return { t: p.text }
+        return { t: "", k: p.stage === s + 1 ? "next" : "hidden" }
+      }),
+    ),
+  )
+}
+
+export type Market = { companies: string[]; rules: Rule[]; ruleTexts: Segment[][][] }
+
+/** 방 하나의 회사·규칙·단계별 규칙 글. 거래 없이 망가지는 조합은 다시 뽑는다(최대 50번) */
+export function generateMarket(players: number, random: () => number = Math.random): Market {
+  const companies = shuffle(COMPANY_NAMES, random).slice(0, STOCK_COUNT)
+  let rules: Rule[] = []
+  for (let attempt = 0; attempt < 50; attempt++) {
+    const kinds = shuffle(ALL_KINDS, random).slice(0, STOCK_COUNT)
+    rules = kinds.map((kind, self) => makeRule(kind, self, players, random))
+    if (!broken(rules)) break
+  }
+  const sources = assignStages(
+    rules.map((rule, i) => ruleSource(rule, i, companies)),
+    random,
+  )
+  return { companies, rules, ruleTexts: ruleTextsByStage(sources) }
+}
