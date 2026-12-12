@@ -4,6 +4,7 @@ import type { SupabaseClient } from "@supabase/supabase-js"
 import { describe, expect, test } from "vitest"
 import { pokerTimeline } from "@/lib/game/memory-poker"
 import { newAnonClient, rpc } from "../buzzer/helpers"
+import { createPartyRoom } from "./helpers"
 
 type Created = { code: string; host_secret: string; display_key: string }
 type Round = {
@@ -36,7 +37,7 @@ type Fixture = { code: string; host: SupabaseClient; players: { client: Supabase
 
 async function setup(n: number, settings?: { p_show_puzzle?: boolean; p_time_limit?: number }): Promise<Fixture> {
   const host = (await newAnonClient()).client
-  const [created] = await rpc<Created[]>(host, "party_create_room", { p_game: "poker" })
+  const created = await createPartyRoom<Created>(host, "poker")
   if (settings) await rpc(host, "party_update_settings", { p_code: created.code, ...settings })
   const players = []
   for (let i = 0; i < n; i++) {
@@ -68,7 +69,7 @@ describe("기억 포커 라운드 열기", () => {
     for (const args of bad) await expect(open(f, args), JSON.stringify(args)).rejects.toThrow("invalid_puzzle")
     await expect(rpc(f.players[0].client, "party_open_poker_round", { p_code: f.code, p_board: BOARD, p_shared: SHARED })).rejects.toThrow("not_host")
     const other = (await newAnonClient()).client
-    const [flag] = await rpc<Created[]>(other, "party_create_room", { p_game: "flag" })
+    const flag = await createPartyRoom<Created>(other, "flag")
     await expect(rpc(other, "party_open_poker_round", { p_code: flag.code, p_board: BOARD, p_shared: SHARED })).rejects.toThrow("invalid_game")
     // 포커 방에서 다른 게임 RPC 는 못 쓴다
     await expect(rpc(f.host, "party_open_round", { p_code: f.code, p_difficulty: "easy", p_puzzle: { heights: [] } })).rejects.toThrow("invalid_puzzle")

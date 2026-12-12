@@ -2,6 +2,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js"
 import { describe, expect, test } from "vitest"
 import { newAnonClient, rpc } from "../buzzer/helpers"
+import { createPartyRoom } from "./helpers"
 
 type Created = { code: string; host_secret: string; display_key: string }
 type Participant = {
@@ -34,7 +35,7 @@ const times = (p: Participant) => ({ first_ms: p.first_ms, last_ms: p.last_ms, e
 describe("제출 기록", () => {
   test("처음·마지막 시각과 고친 횟수, 같은 답 재제출과 공개는 기록을 바꾸지 않는다", async () => {
     const host = (await newAnonClient()).client
-    const [created] = await rpc<Created[]>(host, "party_create_room", { p_game: "rect" })
+    const created = await createPartyRoom<Created>(host, "rect")
     const code = created.code
     const display = (await newAnonClient()).client
     await rpc(display, "party_register_display", { p_code: code, p_key: created.display_key })

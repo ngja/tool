@@ -11,7 +11,7 @@ This is a Next.js 16 application using React 19.3 and TypeScript, using Turbopac
 - `npm run dev` - Start development server with Turbopack optimization (runs on port 3001)
 - `npm run build` - Build production bundle with Turbopack
 - `npm start` - Start production server
-- `npm test` - Run all Vitest tests. **`tests/buzzer/` and `tests/party/` run against the remote Supabase project and create real data** (anonymous users, rooms)
+- `npm test` - Run all Vitest tests. **`tests/buzzer/` and `tests/party/` run against the remote Supabase project and create real data** (anonymous users, rooms); party tests must create rooms with `createPartyRoom` (`tests/party/helpers.ts`), which closes them when the file finishes so they don't show up in the public open-room list
 - `npm run test:unit` - Unit tests under `lib/` only (no network)
 - `npm run db:push -- --yes` - Apply `supabase/migrations/` to the linked remote Supabase project (wraps `supabase db push --remote`, reads `SUPABASE_DB_PASSWORD` from `.env.local`)
 - `npm run lint` - Run ESLint (flat config in `eslint.config.mjs`, `eslint-config-next`). Legacy issues are downgraded to warnings; new code should not add errors

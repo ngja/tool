@@ -2,6 +2,7 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js"
 import { describe, expect, test } from "vitest"
 import { newAnonClient, rpc } from "../buzzer/helpers"
+import { createPartyRoom } from "./helpers"
 
 type Created = { code: string; host_secret: string; display_key: string }
 type LobbyRoom = {
@@ -26,7 +27,7 @@ const RECT = {
 
 async function setup(n: number) {
   const host = (await newAnonClient()).client
-  const [created] = await rpc<Created[]>(host, "party_create_room", { p_game: "rect" })
+  const created = await createPartyRoom<Created>(host, "rect")
   const players: SupabaseClient[] = []
   for (let i = 0; i < n; i++) {
     const { client } = await newAnonClient()

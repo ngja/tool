@@ -3,6 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js"
 import { describe, expect, test } from "vitest"
 import { countRectangles } from "@/lib/game/rect-count"
 import { newAnonClient, rpc } from "../buzzer/helpers"
+import { createPartyRoom, setPartyRoomHost } from "./helpers"
 
 type Game = "cube" | "rect"
 type Created = { code: string; host_secret: string; display_key: string }
@@ -47,7 +48,7 @@ type Fixture = { code: string; created: Created; host: SupabaseClient; display: 
 
 async function setup(game: Game, n: number, settings?: { p_show_puzzle?: boolean; p_time_limit?: number }): Promise<Fixture> {
   const host = (await newAnonClient()).client
-  const [created] = await rpc<Created[]>(host, "party_create_room", { p_game: game })
+  const created = await createPartyRoom<Created>(host, game)
   if (settings) await rpc(host, "party_update_settings", { p_code: created.code, ...settings })
   const display = (await newAnonClient()).client
   await rpc(display, "party_register_display", { p_code: created.code, p_key: created.display_key })
@@ -212,6 +213,7 @@ describe("진행자 권한과 관리", () => {
     const next = (await newAnonClient()).client
     await expect(rpc(next, "party_claim_host", { p_code: f.code, p_secret: "wrong" })).rejects.toThrow("invalid_secret")
     await rpc(next, "party_claim_host", { p_code: f.code, p_secret: f.created.host_secret })
+    setPartyRoomHost(f.code, next)
     await expect(roomView(f.host, f.code)).rejects.toThrow("not_host")
 
     await rpc(next, "party_open_round", { p_code: f.code, p_difficulty: "easy", p_puzzle: RECT })

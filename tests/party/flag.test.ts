@@ -4,6 +4,7 @@ import type { SupabaseClient } from "@supabase/supabase-js"
 import { describe, expect, test } from "vitest"
 import { FLAG_DIFFICULTIES, flagTimeline } from "@/lib/game/flag-memory"
 import { newAnonClient, rpc } from "../buzzer/helpers"
+import { createPartyRoom } from "./helpers"
 
 type Created = { code: string; host_secret: string; display_key: string }
 type Round = {
@@ -43,7 +44,7 @@ type Fixture = { code: string; host: SupabaseClient; display: SupabaseClient; pl
 
 async function setup(n: number, settings?: { p_show_puzzle?: boolean; p_time_limit?: number }): Promise<Fixture> {
   const host = (await newAnonClient()).client
-  const [created] = await rpc<Created[]>(host, "party_create_room", { p_game: "flag" })
+  const created = await createPartyRoom<Created>(host, "flag")
   if (settings) await rpc(host, "party_update_settings", { p_code: created.code, ...settings })
   const display = (await newAnonClient()).client
   await rpc(display, "party_register_display", { p_code: created.code, p_key: created.display_key })
@@ -86,7 +87,7 @@ describe("만국기 라운드 열기", () => {
     await expect(rpc(f.players[0].client, "party_open_flag_round", { p_code: f.code, p_difficulty: "easy", p_shown: EASY.shown, p_grid: EASY.grid })).rejects.toThrow("not_host")
     // 다른 게임 방에서는 만국기 라운드를 열 수 없다
     const other = (await newAnonClient()).client
-    const [rect] = await rpc<Created[]>(other, "party_create_room", { p_game: "rect" })
+    const rect = await createPartyRoom<Created>(other, "rect")
     await expect(rpc(other, "party_open_flag_round", { p_code: rect.code, p_difficulty: "easy", p_shown: EASY.shown, p_grid: EASY.grid })).rejects.toThrow("invalid_game")
   })
 
