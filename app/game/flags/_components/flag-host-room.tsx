@@ -4,7 +4,7 @@ import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "rea
 import Link from "next/link"
 import { useRouter, useSearchParams } from "next/navigation"
 import { QRCodeSVG } from "qrcode.react"
-import { Check, Eye, Lock, Maximize2, Monitor, Play, QrCode, RotateCcw, Trophy, Users, UserX, X } from "lucide-react"
+import { Eye, Lock, Maximize2, Monitor, Play, QrCode, RotateCcw, Trophy, Users, UserX, X } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
@@ -24,7 +24,8 @@ import { CopyRow } from "../../_party/copy-row"
 import { FlagGrid, FlagTimeline, PickCell, RevealCell, stageLabel } from "./flag-board"
 import { preloadFlags } from "./flag-image"
 import { useReached } from "../../_party/round-clock"
-import { configOf, FLAG_BASE_PATH, FLAG_TIME_LIMITS, FlagScoreTable, matchOutcome } from "./online-shared"
+import { SubmissionBoard } from "../../_party/submission-board"
+import { configOf, FLAG_BASE_PATH, FLAG_TIME_LIMITS, FlagScoreTable, flagSubmitResult, matchOutcome } from "./online-shared"
 
 function Message({ text }: { text: string }) {
   return (
@@ -390,6 +391,14 @@ function FlagHostRoom({ code }: { code: string }) {
             </CardContent>
           </Card>
 
+          {current && (
+            <Card>
+              <CardContent className="pt-6">
+                <SubmissionBoard participants={view.participants} revealed={current.revealed} result={flagSubmitResult} className="max-h-96" />
+              </CardContent>
+            </Card>
+          )}
+
           <Card>
             <CardHeader>
               <CardTitle>참가자</CardTitle>
@@ -398,7 +407,7 @@ function FlagHostRoom({ code }: { code: string }) {
                   ? "라운드를 시작하면 누가 골랐는지 여기에 보여요"
                   : current.revealed
                     ? "이번 라운드에서 고른 국기와 점수"
-                    : `${view.submitted_count} / ${view.round_participant_count}명 제출 · 고른 국기는 공개 뒤에 보여요`}
+                    : "고른 국기는 공개 뒤에 보여요"}
               </CardDescription>
             </CardHeader>
             <CardContent>
@@ -414,14 +423,7 @@ function FlagHostRoom({ code }: { code: string }) {
                           <span className="text-muted-foreground">관전</span>
                         ) : current.revealed ? (
                           <PicksSummary picks={p.picks} shown={puzzle?.shown ?? []} points={p.points} />
-                        ) : p.submitted ? (
-                          <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400">
-                            <Check className="size-4" />
-                            제출
-                          </span>
-                        ) : (
-                          <span className="text-muted-foreground">대기</span>
-                        )}
+                        ) : null}
                       </span>
                       <Button variant="ghost" size="icon" className="size-8 text-muted-foreground" onClick={() => setKickTarget(p)} aria-label={`${p.name} 내보내기`}>
                         <UserX className="size-4" />

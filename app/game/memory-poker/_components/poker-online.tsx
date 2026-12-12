@@ -4,7 +4,8 @@ import type { ReactNode } from "react"
 import { Badge } from "@/components/ui/badge"
 import { cn } from "@/lib/utils"
 import { bestPicks, handOf, MEMORIZE_MS, POKER_LEAD_MS, pokerPhaseAt, type PokerRound } from "@/lib/game/memory-poker"
-import type { PokerPuzzle } from "@/lib/game/party/types"
+import type { PartyParticipant, PokerPuzzle } from "@/lib/game/party/types"
+import type { SubmissionResult } from "../../_party/submission-board"
 import { useRoundClock } from "../../_party/round-clock"
 import { PlayingCard } from "./playing-card"
 import { PokerBoard } from "./poker-board"
@@ -12,6 +13,12 @@ import { PokerBoard } from "./poker-board"
 export const POKER_BASE_PATH = "/game/memory-poker"
 export const POKER_TIME_LIMITS = [0, 20, 30, 45, 60]
 export const FACE_DOWN: null[] = Array.from({ length: 16 }, () => null)
+
+/** 제출 현황 공개 뒤 배지: 이겼는지 */
+export function pokerSubmitResult(p: PartyParticipant): SubmissionResult | null {
+  if (p.points === null) return null
+  return p.points > 0 ? { text: "승", tone: "good" } : { text: "패", tone: "bad" }
+}
 
 /** 서버가 준 자리 번호(문자열) → 숫자. 두 자리가 아니면 null */
 export function toPositions(picks: string[] | null | undefined): number[] | null {

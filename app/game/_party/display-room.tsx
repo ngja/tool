@@ -4,7 +4,7 @@ import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "rea
 import Link from "next/link"
 import { useRouter, useSearchParams } from "next/navigation"
 import { QRCodeSVG } from "qrcode.react"
-import { Check, Trophy, Users } from "lucide-react"
+import { Trophy, Users } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
 import { usePolling, useWakeLock } from "@/lib/buzzer/hooks"
@@ -13,6 +13,7 @@ import { useRemainingSeconds } from "@/lib/game/party/hooks"
 import { isFatalPartyError, partyPollInterval } from "@/lib/game/party/logic"
 import { difficultyLabel, type PartyGameAdapter } from "./adapter"
 import { StageOverlay } from "./stage-overlay"
+import { answerResult, SubmissionBoard } from "./submission-board"
 
 function Message({ text, basePath, name }: { text: string; basePath: string; name: string }) {
   return (
@@ -131,31 +132,10 @@ function DisplayRoom<P>({ adapter, code }: { adapter: PartyGameAdapter<P>; code:
           </div>
         </div>
 
-        {round && !revealed && (
-          <div className="rounded-xl bg-white/5 p-4 text-center">
-            <p className="text-sm text-white/60">제출</p>
-            <p className="font-mono text-5xl font-bold tabular-nums">
-              {view.submitted_count}
-              <span className="text-2xl text-white/50"> / {view.participant_count}</span>
-            </p>
-          </div>
-        )}
-
-        {revealed && (
-          <div className="rounded-xl bg-white/5 p-4">
-            <p className="mb-2 text-sm text-white/60">맞힌 사람 {correct.length}명</p>
-            {correct.length === 0 ? (
-              <p className="text-white/70">아무도 맞히지 못했어요</p>
-            ) : (
-              <ul className="flex flex-wrap gap-1.5">
-                {correct.map((p) => (
-                  <li key={p.id} className="inline-flex items-center gap-1 rounded-full bg-emerald-500/20 px-2.5 py-1 text-sm text-emerald-200">
-                    <Check className="size-3.5" />
-                    {p.name}
-                  </li>
-                ))}
-              </ul>
-            )}
+        {round && (
+          <div className="flex min-h-0 max-h-[50vh] flex-col rounded-xl bg-white/5 p-4">
+            {revealed && <p className="mb-2 text-sm text-white/60">맞힌 사람 {correct.length}명</p>}
+            <SubmissionBoard participants={view.participants} revealed={revealed} result={answerResult} tone="dark" />
           </div>
         )}
 

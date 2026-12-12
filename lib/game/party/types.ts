@@ -57,6 +57,11 @@ export type PartyParticipant = {
   submitted: boolean
   /** 이 라운드 참가자인지(연장전은 동점자만) */
   in_round: boolean
+  /** 문제(만국기·기억 포커는 고르기) 시작부터 처음/마지막으로 낸 순간까지 ms, 서버 시계 기준. 안 냈으면 null */
+  first_ms: number | null
+  last_ms: number | null
+  /** 답을 바꿔 다시 낸 횟수 */
+  edits: number
   /** 공개 뒤에만 */
   answer: number | null
   correct: boolean | null

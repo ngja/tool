@@ -4,7 +4,7 @@ import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "rea
 import Link from "next/link"
 import { useRouter, useSearchParams } from "next/navigation"
 import { QRCodeSVG } from "qrcode.react"
-import { Check, Eye, Lock, Maximize2, Monitor, Play, QrCode, RotateCcw, Users, UserX, X } from "lucide-react"
+import { Eye, Lock, Maximize2, Monitor, Play, QrCode, RotateCcw, Users, UserX, X } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
@@ -23,7 +23,8 @@ import type { PartyParticipant, PokerPuzzle } from "@/lib/game/party/types"
 import { CopyRow } from "../../_party/copy-row"
 import { useReached } from "../../_party/round-clock"
 import { PokerBoard, SharedCards } from "./poker-board"
-import { FACE_DOWN, fullRound, POKER_BASE_PATH, POKER_TIME_LIMITS, PokerResultList, PokerRevealBoard, PokerStandings, PokerTimeline } from "./poker-online"
+import { SubmissionBoard } from "../../_party/submission-board"
+import { FACE_DOWN, fullRound, POKER_BASE_PATH, POKER_TIME_LIMITS, PokerResultList, PokerRevealBoard, PokerStandings, pokerSubmitResult, PokerTimeline } from "./poker-online"
 
 function Message({ text }: { text: string }) {
   return (
@@ -296,6 +297,14 @@ function PokerHostRoom({ code }: { code: string }) {
             </div>
           </div>
 
+          {round && (
+            <Card>
+              <CardContent className="pt-6">
+                <SubmissionBoard participants={view.participants} revealed={!!round.revealed} result={pokerSubmitResult} className="max-h-96" />
+              </CardContent>
+            </Card>
+          )}
+
           <Card>
             <CardHeader>
               <CardTitle>참가자</CardTitle>
@@ -304,7 +313,7 @@ function PokerHostRoom({ code }: { code: string }) {
                   ? "판을 시작하면 누가 골랐는지 여기에 보여요"
                   : round.revealed
                     ? "점수 순"
-                    : `${view.submitted_count} / ${view.participant_count}명 제출 · 고른 카드는 공개 뒤에 보여요`}
+                    : "고른 카드는 공개 뒤에 보여요"}
               </CardDescription>
             </CardHeader>
             <CardContent>
@@ -315,15 +324,6 @@ function PokerHostRoom({ code }: { code: string }) {
                   {view.participants.map((p) => (
                     <li key={p.id} className="flex items-center gap-3 py-2">
                       <span className="min-w-0 flex-1 truncate font-medium">{p.name}</span>
-                      {playing &&
-                        (p.submitted ? (
-                          <span className="inline-flex items-center gap-1 text-sm text-emerald-600 dark:text-emerald-400">
-                            <Check className="size-4" />
-                            제출
-                          </span>
-                        ) : (
-                          <span className="text-sm text-muted-foreground">대기</span>
-                        ))}
                       <span className="w-12 text-right font-semibold tabular-nums">{p.score}점</span>
                       <Button variant="ghost" size="icon" className="size-8 text-muted-foreground" onClick={() => setKickTarget(p)} aria-label={`${p.name} 내보내기`}>
                         <UserX className="size-4" />

@@ -24,7 +24,7 @@ type MyView = {
 type RoomView = {
   room: { game: string }
   round: Round | null
-  participants: { id: string; score: number; submitted: boolean; picks: string[] | null; points: number | null }[]
+  participants: { id: string; score: number; submitted: boolean; picks: string[] | null; points: number | null; first_ms: number | null; last_ms: number | null; edits: number }[]
   submitted_count: number
 }
 
@@ -129,6 +129,13 @@ describe("고르기와 채점", () => {
     expect(byId(p2.id)).toMatchObject({ points: 1, score: 1 })
     expect(byId(p3.id)).toMatchObject({ points: 0, score: 0 })
     expect(byId(a.players[3].id)).toMatchObject({ points: null, score: 0 })
+    // 제출 기록: 기준은 고르기 시작(pick_at)이라 25초 대기가 들어가지 않는다, 고친 사람만 edits
+    expect(byId(p1.id).edits).toBe(1)
+    expect(byId(p1.id).first_ms).toBeGreaterThanOrEqual(0)
+    expect(byId(p1.id).first_ms!).toBeLessThan(30000)
+    expect(byId(p1.id).last_ms!).toBeGreaterThanOrEqual(byId(p1.id).first_ms!)
+    expect(byId(p2.id).edits).toBe(0)
+    expect(byId(a.players[3].id)).toMatchObject({ first_ms: null, last_ms: null, edits: 0 })
 
     const mine = await myView(p3.client, a.code)
     expect(mine.round!.puzzle).toEqual({ board: BOARD, shared: SHARED })

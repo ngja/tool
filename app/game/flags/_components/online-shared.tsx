@@ -3,10 +3,17 @@
 import { Badge } from "@/components/ui/badge"
 import { cn } from "@/lib/utils"
 import { FLAG_DIFFICULTIES, nextStage, REGULAR_ROUNDS, type FlagConfig, type FlagDifficulty, type NextStage, type PlayedRound } from "@/lib/game/flag-memory"
-import type { PartyHistoryRound } from "@/lib/game/party/types"
+import type { PartyHistoryRound, PartyParticipant } from "@/lib/game/party/types"
+import type { SubmissionResult } from "../../_party/submission-board"
 
 export const FLAG_BASE_PATH = "/game/flags"
 export const FLAG_TIME_LIMITS = [0, 20, 30, 45, 60]
+
+/** 제출 현황 공개 뒤 배지: 맞힌 국기 수 */
+export function flagSubmitResult(p: PartyParticipant): SubmissionResult | null {
+  if (p.points === null) return null
+  return { text: `${p.points}개`, tone: p.points > 0 ? "good" : "bad" }
+}
 
 export const configOf = (difficulty: string | null | undefined): FlagConfig =>
   FLAG_DIFFICULTIES[(difficulty && difficulty in FLAG_DIFFICULTIES ? difficulty : "normal") as FlagDifficulty]

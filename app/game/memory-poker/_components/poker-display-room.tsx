@@ -6,12 +6,14 @@ import { useRouter, useSearchParams } from "next/navigation"
 import { QRCodeSVG } from "qrcode.react"
 import { Trophy, Users } from "lucide-react"
 import { Button } from "@/components/ui/button"
+import { cn } from "@/lib/utils"
 import { usePolling, useWakeLock } from "@/lib/buzzer/hooks"
 import { describePartyError, partyApi, partyErrorCode } from "@/lib/game/party/api"
 import { useRemainingSeconds } from "@/lib/game/party/hooks"
 import { isFatalPartyError, partyPollInterval } from "@/lib/game/party/logic"
 import type { PokerPuzzle } from "@/lib/game/party/types"
 import { PokerBoard, SharedCards } from "./poker-board"
+import { SubmissionBoard } from "../../_party/submission-board"
 import { FACE_DOWN, fullRound, POKER_BASE_PATH, PokerResultList, PokerRevealBoard, PokerStandings, PokerTimeline } from "./poker-online"
 
 function Message({ text }: { text: string }) {
@@ -143,15 +145,22 @@ function PokerDisplayRoom({ code }: { code: string }) {
           </div>
         </div>
 
+        {round && (
+          // 공개 뒤에는 아래 결과 목록이 승을 보여 주므로 배지 없이 시간만, 높이도 줄여 순위 칸을 남긴다
+          <div className={cn("flex min-h-0 flex-col rounded-xl bg-white/5 p-4", revealed ? "max-h-[22vh]" : "max-h-[40vh]")}>
+            <SubmissionBoard participants={view.participants} revealed={!!revealed} tone="dark" />
+          </div>
+        )}
+
         {revealed && (
-          <div className="min-h-0 overflow-auto rounded-xl bg-white/5 p-4">
+          <div className="min-h-0 max-h-[30vh] overflow-auto rounded-xl bg-white/5 p-4">
             <p className="mb-2 text-sm text-white/60">{roundLabel} 결과</p>
             <PokerResultList round={revealed} entries={entries} tone="dark" limit={12} />
           </div>
         )}
 
         {view.participants.length > 0 && (
-          <div className="min-h-0 flex-1 overflow-auto rounded-xl bg-white/5 p-4">
+          <div className="min-h-40 flex-1 overflow-auto rounded-xl bg-white/5 p-4">
             <p className="mb-2 flex items-center gap-1.5 text-sm text-white/60">
               <Trophy className="size-4" />
               순위

@@ -13,7 +13,8 @@ import { isFatalPartyError, partyPollInterval } from "@/lib/game/party/logic"
 import type { FlagPuzzle } from "@/lib/game/party/types"
 import { FlagGrid, FlagTimeline, PickCell, RevealCell, stageLabel } from "./flag-board"
 import { preloadFlags } from "./flag-image"
-import { configOf, FLAG_BASE_PATH, FlagScoreTable, matchOutcome } from "./online-shared"
+import { SubmissionBoard } from "../../_party/submission-board"
+import { configOf, FLAG_BASE_PATH, FlagScoreTable, flagSubmitResult, matchOutcome } from "./online-shared"
 
 function Message({ text }: { text: string }) {
   return (
@@ -162,6 +163,12 @@ function FlagDisplayRoom({ code }: { code: string }) {
             </p>
           </div>
         </div>
+
+        {current && (
+          <div className="flex min-h-0 max-h-[45vh] flex-col rounded-xl bg-white/5 p-4">
+            <SubmissionBoard participants={view.participants} revealed={current.revealed} result={flagSubmitResult} tone="dark" />
+          </div>
+        )}
 
         {view.participants.length > 0 && (
           <div className="min-h-0 flex-1 overflow-auto rounded-xl bg-white/5 p-4">

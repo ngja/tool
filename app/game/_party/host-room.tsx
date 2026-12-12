@@ -29,6 +29,7 @@ import type { PartyParticipant } from "@/lib/game/party/types"
 import { difficultyLabel, type PartyGameAdapter } from "./adapter"
 import { CopyRow } from "./copy-row"
 import { StageOverlay } from "./stage-overlay"
+import { answerResult, SubmissionBoard } from "./submission-board"
 
 function Message({ text, basePath, name }: { text: string; basePath: string; name: string }) {
   return (
@@ -296,6 +297,14 @@ function HostRoom<P>({ adapter, code }: { adapter: PartyGameAdapter<P>; code: st
             </Board>
           </div>
 
+          {round && (
+            <Card>
+              <CardContent className="pt-6">
+                <SubmissionBoard participants={view.participants} revealed={revealed} result={answerResult} className="max-h-96" />
+              </CardContent>
+            </Card>
+          )}
+
           <Card>
             <CardHeader>
               <CardTitle>참가자 · 답</CardTitle>
@@ -304,7 +313,7 @@ function HostRoom<P>({ adapter, code }: { adapter: PartyGameAdapter<P>; code: st
                   ? "문제를 내면 누가 답을 냈는지 여기에 보여요"
                   : revealed
                     ? `정답 ${round.answer}개 · 맞힌 사람 ${view.participants.filter((p) => p.correct).length}명`
-                    : `${view.submitted_count} / ${view.participant_count}명 제출 · 답 내용은 공개 후에 보여요`}
+                    : "답 내용은 공개 후에 보여요"}
               </CardDescription>
             </CardHeader>
             <CardContent>
@@ -435,17 +444,8 @@ function HostRoom<P>({ adapter, code }: { adapter: PartyGameAdapter<P>; code: st
 }
 
 function AnswerStatus({ participant: p, round }: { participant: PartyParticipant; round: { revealed: boolean; answer: number | null } | null }) {
-  if (!round) return null
-  if (!round.revealed) {
-    return p.submitted ? (
-      <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400">
-        <Check className="size-4" />
-        제출
-      </span>
-    ) : (
-      <span className="text-muted-foreground">대기</span>
-    )
-  }
+  // 진행 중 제출 여부·시간은 위 "제출 현황"에서 보여 준다
+  if (!round || !round.revealed) return null
   if (p.answer === null) return <span className="text-muted-foreground">무응답</span>
   if (p.correct)
     return (
