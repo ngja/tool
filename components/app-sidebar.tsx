@@ -175,6 +175,10 @@ const items: MenuItem[] = [
         title: "Rect Count",
         url: "/game/rect-count",
       },
+      {
+        title: "Flag Memory",
+        url: "/game/flags",
+      },
     ],
   },
 ]

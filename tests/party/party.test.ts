@@ -163,9 +163,9 @@ describe("답 제출과 공개", () => {
     expect(after.participants.find((p) => p.name === "P3")).toMatchObject({ submitted: false, answer: null })
 
     const mine = await myView(a.client, f.code)
-    expect(mine.my_answer).toEqual({ value: RECT_ANSWER, correct: true })
+    expect(mine.my_answer).toMatchObject({ value: RECT_ANSWER, correct: true, points: 1 })
     expect(mine.results!.map((r) => r.name)).toEqual(["P1", "P2"])
-    expect(mine.standings![0]).toEqual({ name: "P1", score: 1 })
+    expect(mine.standings![0]).toMatchObject({ name: "P1", score: 1 })
     await expect(rpc(b.client, "party_submit_answer", { p_round_id: roundId, p_value: RECT_ANSWER })).resolves.toMatchObject({ ok: false, reason: "closed" })
   })
 

@@ -1,7 +1,7 @@
 "use client"
 
 import { ensureSession, getSupabase, type BuzzerRole } from "@/lib/supabase/client"
-import type { PartyErrorCode, PartyGameId, PartyMyView, PartyRoomView, PartyRoomViewUnchanged, SubmitResult } from "./types"
+import type { PartyErrorCode, PartyGameId, PartyMyView, PartyRoomView, PartyRoomViewUnchanged, SubmitPicksResult, SubmitResult } from "./types"
 
 const KNOWN_CODES: PartyErrorCode[] = [
   "room_not_found",
@@ -16,6 +16,8 @@ const KNOWN_CODES: PartyErrorCode[] = [
   "invalid_settings",
   "invalid_puzzle",
   "invalid_game",
+  "invalid_participants",
+  "too_early",
   "not_authenticated",
 ]
 
@@ -32,6 +34,8 @@ const MESSAGES: Record<PartyErrorCode, string> = {
   invalid_settings: "설정 값이 올바르지 않습니다",
   invalid_puzzle: "문제를 만들지 못했습니다. 다시 시도해 주세요",
   invalid_game: "알 수 없는 게임입니다",
+  invalid_participants: "참가자 정보가 바뀌었습니다. 다시 시도해 주세요",
+  too_early: "아직 고르기가 시작되지 않았습니다",
   not_authenticated: "접속 정보를 확인할 수 없습니다. 새로고침해 주세요",
   unknown: "알 수 없는 오류가 발생했습니다. 잠시 후 다시 시도해 주세요",
 }
@@ -89,6 +93,20 @@ export function partyApi(role: BuzzerRole) {
       call<void>("party_open_round", { p_code: code, p_difficulty: difficulty, p_puzzle: puzzle }),
     submitAnswer: (roundId: string, value: number) =>
       call<SubmitResult>("party_submit_answer", { p_round_id: roundId, p_value: value }),
+    openFlagRound: (
+      code: string,
+      round: { difficulty: string; shown: string[]; grid: string[]; overtime: boolean; stageNo: number; participants: string[] | null },
+    ) =>
+      call<void>("party_open_flag_round", {
+        p_code: code,
+        p_difficulty: round.difficulty,
+        p_shown: round.shown,
+        p_grid: round.grid,
+        p_overtime: round.overtime,
+        p_stage_no: round.stageNo,
+        p_participants: round.participants,
+      }),
+    submitPicks: (roundId: string, picks: string[]) => call<SubmitPicksResult>("party_submit_picks", { p_round_id: roundId, p_picks: picks }),
     reveal: (code: string) => call<void>("party_reveal", { p_code: code }),
     resetScores: (code: string) => call<void>("party_reset_scores", { p_code: code }),
     kick: (participantId: string) => call<void>("party_kick", { p_participant_id: participantId }),

@@ -202,6 +202,11 @@ const categories: Category[] = [
         description: "네모세기 - 합이 타깃 넘버가 되는 직사각형 개수 맞히기",
         url: "/game/rect-count",
       },
+      {
+        title: "Flag Memory",
+        description: "만국기 - 지나간 국기를 외워 골라내는 기억력 게임",
+        url: "/game/flags",
+      },
     ],
   },
 ]

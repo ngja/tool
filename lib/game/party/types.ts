@@ -1,5 +1,5 @@
 /** 공용 온라인 방을 쓰는 게임 */
-export type PartyGameId = "cube" | "rect"
+export type PartyGameId = "cube" | "rect" | "flag"
 
 export type PartySettings = {
   /** 참여자 휴대폰에도 문제를 보여줄지 */
@@ -21,6 +21,30 @@ export type PartyRound = {
   revealed: boolean
   /** 더 이상 답을 받지 않는지(공개됐거나 마감 시각이 지남) */
   closed: boolean
+  /** 만국기: 연장전인지, 라운드(또는 연장전) 번호, 참가자(null = 모두), 고를 수 있는 수 */
+  overtime: boolean
+  stage_no: number | null
+  participants: string[] | null
+  max_picks: number | null
+  /** 문제를 낸 뒤 지난 시간(ms, 서버 기준) */
+  elapsed_ms: number
+  /** 만국기: 고르기 시작까지 남은 시간(ms, 지났으면 음수) */
+  pick_ms: number | null
+}
+
+/** 만국기 문제. 참여자는 외우는 동안에만 shown, 고르기 시작 뒤에만 grid 를 받는다(공개 뒤에는 모두) */
+export type FlagPuzzle = { shown: string[] | null; grid: string[] | null }
+
+/** 지금 경기에서 공개까지 끝난 라운드(만국기) */
+export type PartyHistoryRound = {
+  number: number
+  overtime: boolean
+  stage_no: number | null
+  participants: string[] | null
+  /** 참여자 id → 점수(답을 낸 사람만) */
+  scores: Record<string, number>
+  /** 진행자·전광판만 */
+  grid: string[] | null
 }
 
 export type PartyParticipant = {
@@ -28,20 +52,29 @@ export type PartyParticipant = {
   name: string
   score: number
   submitted: boolean
+  /** 이 라운드 참가자인지(연장전은 동점자만) */
+  in_round: boolean
   /** 공개 뒤에만 */
   answer: number | null
   correct: boolean | null
+  /** 만국기: 고른 국기와 점수(공개 뒤에만) */
+  picks: string[] | null
+  points: number | null
 }
 
 /** party_get_room_view: 진행자·전광판 전용 */
 export type PartyRoomView = {
   changed: true
   version: number
-  room: { code: string; game: PartyGameId; settings: PartySettings & { max_participants: number } }
+  room: { code: string; game: PartyGameId; match_no: number; settings: PartySettings & { max_participants: number } }
   round: PartyRound | null
   participants: PartyParticipant[]
   participant_count: number
+  /** 이번 라운드 참가자 수(연장전은 동점자 수) */
+  round_participant_count: number
   submitted_count: number
+  /** 만국기만 */
+  history: PartyHistoryRound[] | null
 }
 
 export type PartyRoomViewUnchanged = { changed: false; version: number }
@@ -54,16 +87,25 @@ export type PartyMyView = {
   participant: { id: string; name: string; score: number } | null
   settings: PartySettings
   round: PartyRound | null
-  my_answer: { value: number; correct: boolean | null } | null
+  /** 이번 라운드 참가자인지(연장전은 동점자만) */
+  in_round: boolean | null
+  my_answer: { value: number; picks: string[] | null; correct: boolean | null; points: number | null } | null
   participant_count: number
+  round_participant_count: number
   submitted_count: number
-  results: { name: string; value: number; correct: boolean }[] | null
-  standings: { name: string; score: number }[] | null
+  results: { name: string; value: number; correct: boolean; points: number | null }[] | null
+  standings: { id: string; name: string; score: number }[] | null
+  /** 만국기만 */
+  history: PartyHistoryRound[] | null
 }
 
 export type SubmitResult =
   | { ok: true; value: number }
   | { ok: false; reason: "not_current_round" | "closed" | "invalid_value" }
+
+export type SubmitPicksResult =
+  | { ok: true; picks: string[] }
+  | { ok: false; reason: "not_current_round" | "closed" | "invalid_value" | "not_in_round" | "not_open" }
 
 export type PartyEventKind = "round_opened" | "revealed" | "settings" | "kicked" | "participant_updated"
 
@@ -85,5 +127,7 @@ export type PartyErrorCode =
   | "invalid_settings"
   | "invalid_puzzle"
   | "invalid_game"
+  | "invalid_participants"
+  | "too_early"
   | "not_authenticated"
   | "unknown"

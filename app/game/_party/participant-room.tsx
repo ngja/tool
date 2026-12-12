@@ -256,7 +256,7 @@ export function PartyParticipantPage<P>({ adapter, code: rawCode }: { adapter: P
           progress={`${view.submitted_count} / ${view.participant_count}명 제출`}
           onSubmit={async (value) => {
             const res = await api.submitAnswer(round.id, value)
-            if (res.ok) setView((v) => (v ? { ...v, my_answer: { value: res.value, correct: null } } : v))
+            if (res.ok) setView((v) => (v ? { ...v, my_answer: { value: res.value, picks: null, correct: null, points: null } } : v))
             void refresh()
             return res.ok ? null : res.reason === "closed" ? "마감되어 답을 낼 수 없어요" : "다시 시도해 주세요"
           }}
