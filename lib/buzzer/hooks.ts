@@ -11,13 +11,15 @@ import type { RoomEvent } from "./types"
  * 구독 성공, 화면 복귀(visibilitychange), 네트워크 복구(online) 때마다 { kind: "resync" } 를 보낸다.
  * 화면 복귀 때는 소켓이 겉으로 joined 여도 반쯤 끊겨 있을 수 있어(휴대폰 절전, NAT 만료) 항상 새로 연결한다.
  * 참여자는 join_room 이후에만 구독 권한이 생기므로 enabled 로 시점을 늦춘다.
+ * topicPrefix 로 다른 게임의 채널(예: 큐브 세기 cube:{CODE})도 같은 방식으로 받는다.
  */
-export function useRoomEvents(
+export function useRoomEvents<E extends { kind: string } = RoomEvent>(
   role: BuzzerRole,
   code: string | null,
-  onEvent: (event: RoomEvent) => void,
+  onEvent: (event: E) => void,
   enabled = true,
   personalId: string | null = null,
+  topicPrefix = "room",
 ): { connected: boolean } {
   const [connected, setConnected] = useState(false)
   const onEventRef = useRef(onEvent)
@@ -28,7 +30,8 @@ export function useRoomEvents(
   useEffect(() => {
     if (!code || !enabled) return
     const client = getSupabase(role)
-    const topics = personalId ? [`room:${code}`, `room:${code}:${personalId}`] : [`room:${code}`]
+    const base = `${topicPrefix}:${code}`
+    const topics = personalId ? [base, `${base}:${personalId}`] : [base]
     let channels: RealtimeChannel[] = []
     let generation = 0
     let cancelled = false
@@ -48,14 +51,14 @@ export function useRoomEvents(
       setConnected(false)
       channels = topics.map((topic) => {
         const ch = client.channel(topic, { config: { private: true } })
-        ch.on("broadcast", { event: "room_event" }, ({ payload }) => onEventRef.current(payload as RoomEvent))
+        ch.on("broadcast", { event: "room_event" }, ({ payload }) => onEventRef.current(payload as E))
         ch.subscribe((status) => {
           if (cancelled || mine !== generation) return
           if (status === "SUBSCRIBED") {
             joined.add(topic)
             if (joined.size === topics.length) {
               setConnected(true)
-              onEventRef.current({ kind: "resync" })
+              onEventRef.current({ kind: "resync" } as E)
             }
           } else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED") {
             joined.delete(topic)
@@ -69,7 +72,7 @@ export function useRoomEvents(
 
     const onVisible = () => {
       if (document.visibilityState !== "visible") return
-      onEventRef.current({ kind: "resync" })
+      onEventRef.current({ kind: "resync" } as E)
       void subscribe(true)
     }
     const onOnline = () => void subscribe(true)
@@ -85,7 +88,7 @@ export function useRoomEvents(
       for (const ch of channels) void client.removeChannel(ch)
       setConnected(false)
     }
-  }, [role, code, enabled, personalId])
+  }, [role, code, enabled, personalId, topicPrefix])
 
   return { connected }
 }

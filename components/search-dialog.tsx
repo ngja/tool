@@ -10,7 +10,7 @@ import {
   CommandItem,
   CommandList,
 } from "@/components/ui/command"
-import { Clock, Braces, Type, Dices, Cpu, Users, Home, BellRing, Puzzle } from "lucide-react"
+import { Clock, Braces, Type, Dices, Cpu, Users, Home, BellRing, Puzzle, Gamepad2 } from "lucide-react"
 
 type SearchContextType = {
   open: boolean
@@ -71,6 +71,9 @@ const tools: Tool[] = [
 
   // Board Game
   { title: "Scoreboard", description: "범용 보드게임 점수판", url: "/boardgame/scoreboard", category: "Board Game", icon: Puzzle },
+
+  // Game
+  { title: "Cube Count", description: "큐브 세기 - 회전하는 큐브 더미의 개수 맞히기 게임 (온라인 방)", url: "/game/cube-count", category: "Game", icon: Gamepad2 },
 ]
 
 export function SearchProvider({ children }: { children: React.ReactNode }) {

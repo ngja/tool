@@ -2,7 +2,7 @@
 
 import { useState } from "react"
 import Link from "next/link"
-import { Clock, Braces, ChevronRight, Wrench, Type, Dices, Cpu, Users, Puzzle, type LucideIcon } from "lucide-react"
+import { Clock, Braces, ChevronRight, Wrench, Type, Dices, Cpu, Users, Puzzle, Gamepad2, type LucideIcon } from "lucide-react"
 import {
   Sidebar,
   SidebarContent,
@@ -163,6 +163,16 @@ const items: MenuItem[] = [
       },
     ],
   },
+  {
+    title: "Game",
+    icon: Gamepad2,
+    items: [
+      {
+        title: "Cube Count",
+        url: "/game/cube-count",
+      },
+    ],
+  },
 ]
 
 export function AppSidebar() {
@@ -175,6 +185,7 @@ export function AppSidebar() {
     Computer: true,
     Collaboration: true,
     "Board Game": true,
+    Game: true,
   })
 
   const toggleDropdown = (title: string) => {

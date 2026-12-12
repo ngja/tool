@@ -11,7 +11,7 @@ This is a Next.js 16 application using React 19.3 and TypeScript, using Turbopac
 - `npm run dev` - Start development server with Turbopack optimization (runs on port 3001)
 - `npm run build` - Build production bundle with Turbopack
 - `npm start` - Start production server
-- `npm test` - Run all Vitest tests. **`tests/buzzer/` runs against the remote Supabase project and creates real data** (anonymous users, rooms)
+- `npm test` - Run all Vitest tests. **`tests/buzzer/` and `tests/cube/` run against the remote Supabase project and create real data** (anonymous users, rooms)
 - `npm run test:unit` - Unit tests under `lib/` only (no network)
 - `npm run db:push -- --yes` - Apply `supabase/migrations/` to the linked remote Supabase project (wraps `supabase db push --remote`, reads `SUPABASE_DB_PASSWORD` from `.env.local`)
 - `npm run lint` - Run ESLint (flat config in `eslint.config.mjs`, `eslint-config-next`). Legacy issues are downgraded to warnings; new code should not add errors
@@ -21,13 +21,13 @@ This is a Next.js 16 application using React 19.3 and TypeScript, using Turbopac
 ### Project Structure
 - **App Router**: Uses Next.js App Router with `app/` directory structure
 - **Layout**: Root layout with Geist fonts, dark mode support, and sidebar navigation
-- **Tool Pages**: Individual pages for each utility tool under `/time/`, `/json/`, `/string/`, `/random/`, `/computer/`, `/collaboration/`, `/boardgame/` routes
+- **Tool Pages**: Individual pages for each utility tool under `/time/`, `/json/`, `/string/`, `/random/`, `/computer/`, `/collaboration/`, `/boardgame/`, `/game/` routes
 - **Components**: Modular UI components with shadcn/ui system
 - **Utilities**: Central utility functions in `lib/utils.ts`
 - **Dashboard**: Main landing page (`/`) with tool overview and quick navigation
 
 ### Application Features
-The application provides developer utility tools across 7 main categories:
+The application provides developer utility tools across 8 main categories:
 
 #### Time Tools
 1. **Timer** (`/time/timer`): Countdown timer with notifications, preset times, and visual feedback
@@ -64,6 +64,10 @@ The application provides developer utility tools across 7 main categories:
 
 #### Board Game Tools
 22. **Scoreboard** (`/boardgame/scoreboard`): Generic board game score sheet. Columns are players, rows are scoring items (both addable/renamable/removable, min 1), bottom row shows per-player totals and ranks (ties share a rank; high or low score wins). "합계 가리기" hides totals until "결과 공개". State (raw cell strings, so partial input like `-` survives) and pure logic live in `lib/boardgame/scoreboard.ts` (unit-tested); saved to localStorage key `boardgame-scoreboard`, loaded after mount
+
+#### Game Tools
+23. **Cube Count** (`/game/cube-count`): 큐브 세기 party game (from 데블스플랜 시즌3). A new connected cube pile is generated per question and slowly rotates on a `<canvas>`; players type the total count. Difficulty 하/중/상/최상 is defined by the total-count range (plus board size / max height) in `DIFFICULTIES`; 최상 (`expert`, `symmetric: true`) builds a left-right (sometimes four-way) mirrored pile whose heights never increase moving away from the center, so the large count stays countable by layers/halves. Cubes never float (pile = per-cell heights), and the generator only accepts piles whose every column top is visible at some angle during a turn, so the count is always deducible. Generator/visibility logic in `lib/game/cube-count.ts` (unit-tested), renderer (orthographic, painter's order by cube-center depth) in `lib/game/cube-render.ts`. Optional players with per-round scoring, time limit with auto-reveal, top-view solution after reveal, "크게 보기" full-screen (same canvas), page-URL QR card (`qrcode.react`) plus a QR toggle overlaid on the full-screen board. Players/settings saved to localStorage key `game-cube-count`
+    - **Online rooms** (Supabase, same pattern as Buzzer but separate `cube_*` tables, `cube_*` RPCs and private Broadcast channel `cube:{CODE}`; migration `supabase/migrations/20261212000008_cube_count.sql`): host `/game/cube-count/[code]/host` (generates the pile locally and sends `heights`, not a seed, because the visibility check uses floating-point trig; the server computes `total` itself), participant `/game/cube-count/[code]` (answer pad, editable until the server-time deadline), big screen `[code]/display`. Room setting `show_pile` chooses whether participants' phones also get the rotating pile (otherwise `heights` is withheld until reveal). `total` and others' answers are only returned after `cube_reveal`; the host may reveal any time, other room members only after the deadline (fallback when the host is away). Client code in `lib/game/cube-online/` (`useRoomEvents` from `lib/buzzer/hooks.ts` takes a topic prefix)
 
 ### Styling System
 - **Tailwind CSS v4**: Uses new CSS-first approach with `@import "tailwindcss"`
