@@ -349,15 +349,16 @@ describe("규칙 글", () => {
       // 핵심 칸은 규칙마다 하나 이상이고 모두 마지막 공개(4단계)에 열린다
       for (const pieces of sources) expect(pieces.some((p) => p.core)).toBe(true)
       for (const p of slots.filter((x) => x.core)) expect(p.stage).toBe(4)
-      // 틀마다 같은 낱말 칸: 처음엔 빈칸, 규칙의 절반 정도만 첫 공개 때, 나머지는 두 번째 공개 때(한 규칙 안에서는 함께)
+      // 틀마다 같은 낱말 칸: 처음엔 빈칸, 규칙의 1/3 씩 첫·두 번째 공개 때, 나머지는 세 번째 공개 때(한 규칙 안에서는 함께)
       const wordRules = sources.filter((pieces) => pieces.some((p) => p.word))
       for (const pieces of wordRules) {
         const stages = new Set(pieces.filter((p) => p.word).map((p) => p.stage))
         expect(stages.size).toBe(1)
-        expect([1, 2]).toContain([...stages][0])
+        expect([1, 2, 3]).toContain([...stages][0])
       }
-      const firstWords = wordRules.filter((pieces) => pieces.find((p) => p.word)!.stage === 1).length
-      expect(firstWords).toBe(Math.floor(wordRules.length / 2))
+      const wordStage = (s: number) => wordRules.filter((pieces) => pieces.find((p) => p.word)!.stage === s).length
+      expect(wordStage(1)).toBe(Math.floor(wordRules.length / 3))
+      expect(wordStage(2)).toBe(Math.floor(wordRules.length / 3))
       sources.forEach((pieces) => {
         const minor = pieces.filter((p) => p.stage !== undefined && !p.word && !p.core && p.link === undefined)
         // 처음에 보이는 칸은 규칙마다 많아야 하나(부호만 다른 짝은 하나로 셈), 덜 중요한 칸 중에서만
@@ -370,12 +371,12 @@ describe("규칙 글", () => {
       })
       for (let s = 0; s <= 4; s++) openBy[s] += slots.filter((p) => p.stage! <= s).length / slots.length
     }
-    // 단계별로 열린 칸의 평균 비율: 처음 ~3%, 첫 공개 ~20%, 두 번째 ~35%, 세 번째 ~50%
+    // 단계별로 열린 칸의 평균 비율: 처음 ~1%, 첫 공개 ~8%, 두 번째 ~21%, 세 번째 ~45%
     const avg = openBy.map((n) => n / ROOMS)
-    expect(avg[0]).toBeLessThanOrEqual(0.04)
-    expect(avg[1]).toBeLessThanOrEqual(0.25)
-    expect(avg[2]).toBeLessThanOrEqual(0.4)
-    expect(avg[3]).toBeLessThanOrEqual(0.55)
+    expect(avg[0]).toBeLessThanOrEqual(0.02)
+    expect(avg[1]).toBeLessThanOrEqual(0.1)
+    expect(avg[2]).toBeLessThanOrEqual(0.25)
+    expect(avg[3]).toBeLessThanOrEqual(0.48)
     expect(avg[4]).toBe(1)
   })
 
@@ -397,7 +398,7 @@ describe("규칙 글", () => {
   })
 
   test("처음에 가려진 칸 중 정보가 있는 칸이 규칙마다 하나 이상이다", () => {
-    // 틀마다 늘 같은 낱말은 처음엔 가리고 두 번째 공개까지 열린다(그 낱말만 가려서는 안 됨), 서로 부호만 다른 두 값은 함께 열린다
+    // 틀마다 늘 같은 낱말은 처음엔 가리고 세 번째 공개까지 열린다(그 낱말만 가려서는 안 됨), 서로 부호만 다른 두 값은 함께 열린다
     const CONSTANT = [
       "오른", "내린", "올랐으면", "늘어난", "시크릿이 걸려 있으면", "매수량", "매도량이 매수량보다 많으면",
       "낮으면", "높으면", "아무도 팔지 않으면", "한 주라도 팔리면", "매수량과 매도량을 합친 거래량",
@@ -410,7 +411,7 @@ describe("규칙 글", () => {
         for (let s = 0; s <= 4; s++) {
           const segs = m.ruleTexts[s][i]
           segs.forEach((seg, k) => {
-            if (CONSTANT.includes(full[k].t) && s !== 1) expect(!!seg.k).toBe(s === 0)
+            if (CONSTANT.includes(full[k].t) && (s === 0 || s >= 3)) expect(!!seg.k).toBe(s === 0)
           })
           const pair = MIRRORS[rule.kind]
           if (pair) expect(!!segs[pair[0]].k).toBe(!!segs[pair[1]].k)

@@ -378,17 +378,17 @@ export function fullRuleText(pieces: Piece[]): string {
 }
 
 /** 덜 중요한 칸이 둘 이상인 규칙이 처음에 그중 하나를 보여 줄 확률 */
-export const START_HINT_CHANCE = 0.2
+export const START_HINT_CHANCE = 0.1
 
-/** 나머지 덜 중요한 칸을 섞어서 차례로 넣을 단계: 2단계 1/6, 3단계 1/3, 절반은 마지막 공개까지 가린다 */
-const MINOR_STAGES = [2, 3, 3, 4, 4, 4]
+/** 나머지 덜 중요한 칸을 섞어서 차례로 넣을 단계: 2·3단계에 1/8 씩, 3/4 는 마지막 공개까지 가린다 */
+const MINOR_STAGES = [2, 3, 4, 4, 4, 4, 4, 4]
 
 /**
  * 칸마다 열리는 단계를 정한다. 초반에는 거의 다 가리고 조금씩 연다.
  * - core(핵심) 칸은 마지막 공개(4단계)
- * - word 칸(틀마다 같은 낱말)은 낱말이 있는 규칙의 절반(내림)만 첫 공개(1단계), 나머지는 두 번째 공개(2단계). 한 규칙 안에서는 함께 연다
+ * - word 칸(틀마다 같은 낱말)은 낱말이 있는 규칙의 1/3(내림)씩 첫·두 번째 공개(1·2단계), 나머지는 세 번째 공개(3단계). 한 규칙 안에서는 함께 연다
  * - 덜 중요한 칸: 둘 이상인 규칙은 START_HINT_CHANCE 확률로 하나만 처음부터(0) 보인다. 첫 공개 때는 열지 않는다.
- *   낱말도 처음 힌트도 없는 규칙은 하나를 2~3단계에 열고(마지막까지 통째로 빈칸이지 않게), 나머지는 MINOR_STAGES 차례로
+ *   낱말도 처음 힌트도 없는 규칙은 하나를 3단계에 열고(마지막까지 통째로 빈칸이지 않게), 나머지는 MINOR_STAGES 차례로
  * - 부호만 다른 짝(link)은 짝과 같은 단계
  */
 export function assignStages(sources: Piece[][], random: () => number = Math.random): Piece[][] {
@@ -397,20 +397,21 @@ export function assignStages(sources: Piece[][], random: () => number = Math.ran
     out.flatMap((pieces, rule) => (pieces.some((p) => p.word) ? [rule] : [])),
     random,
   )
-  const firstWords = new Set(wordRules.slice(0, Math.floor(wordRules.length / 2)))
+  const third = Math.floor(wordRules.length / 3)
+  const wordStage = new Map(wordRules.map((rule, i) => [rule, i < third ? 1 : i < 2 * third ? 2 : 3]))
   const rest: { rule: number; piece: number }[] = []
   out.forEach((pieces, rule) => {
     const minor: number[] = []
     pieces.forEach((p, i) => {
       if (p.stage === undefined || p.link !== undefined) return
       if (p.core) p.stage = 4
-      else if (p.word) p.stage = firstWords.has(rule) ? 1 : 2
+      else if (p.word) p.stage = wordStage.get(rule)
       else minor.push(i)
     })
     const order = shuffle(minor, random)
     let k = 0
     if (order.length >= 2 && random() < START_HINT_CHANCE) pieces[order[k++]].stage = 0
-    else if (order.length > 0 && !pieces.some((p) => p.word)) pieces[order[k++]].stage = random() < 0.5 ? 2 : 3
+    else if (order.length > 0 && !pieces.some((p) => p.word)) pieces[order[k++]].stage = 3
     for (; k < order.length; k++) rest.push({ rule, piece: order[k] })
   })
   shuffle(rest, random).forEach((r, k) => {
