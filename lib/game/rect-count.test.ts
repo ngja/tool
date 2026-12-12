@@ -6,13 +6,14 @@ import {
   generateRectPuzzle,
   generateBoard,
   isMaskConnected,
+  compositionStats,
   mulberry32,
   overlapRatio,
+  patternValues,
   parseRectPuzzle,
   RECT_DIFFICULTIES,
   RECT_DIFFICULTY_ORDER,
   RECT_LAYOUTS,
-  RECT_PATTERNS,
   RECT_SHAPES,
   rectKey,
   sumCounts,
@@ -173,37 +174,79 @@ describe("generateRectPuzzle", () => {
         expect(areas.length).toBeGreaterThanOrEqual(c.answerMin)
         expect(areas.length).toBeLessThanOrEqual(c.answerMax)
         expect(overlapRatio(areas)).toBeGreaterThanOrEqual(c.minOverlap)
+        // 같은 숫자 조합의 정답만 되풀이되지 않는다
+        const { distinct, maxShare } = compositionStats(p.grid, areas)
+        expect(distinct).toBeGreaterThanOrEqual(Math.max(c.minDistinct, c.minDistinctRatio * areas.length))
+        expect(maxShare).toBeLessThanOrEqual(c.maxSameShare)
       }
       expect(holey).toEqual(new Set([true, false])) // 빈칸 없는 판도, 빈칸 있는 판도 나온다
       expect(shaped).toEqual(new Set([true, false])) // 직사각형 판도, 모양 판도 나온다
     })
   }
 
-  it("모든 배치 규칙이 조건(정답 개수, 겹침)을 맞추고, 숫자는 몇 가지만 쓴다", () => {
-    for (const pattern of RECT_PATTERNS) {
-      for (let seed = 1; seed <= 40; seed++) {
-        const p = generateRectPuzzle("normal", mulberry32(seed), undefined, pattern)
-        const c = RECT_DIFFICULTIES.normal
-        const areas = findRectangles(p.grid, p.target)
-        expect(areas.length).toBeGreaterThanOrEqual(c.answerMin)
-        expect(areas.length).toBeLessThanOrEqual(c.answerMax)
-        expect(overlapRatio(areas)).toBeGreaterThanOrEqual(c.minOverlap)
-        const distinct = new Set(p.grid.flat().filter((v) => v !== 0 && v !== null)).size
-        expect(distinct).toBeLessThanOrEqual(pattern === "accent" ? 5 : 3)
+  it("난이도마다 쓰는 배치 규칙이 모두 조건(정답 개수, 겹침, 숫자 조합 다양성)을 대체로 맞춘다", () => {
+    for (const d of RECT_DIFFICULTY_ORDER) {
+      const c = RECT_DIFFICULTIES[d]
+      for (const pattern of c.patterns) {
+        let fails = 0
+        for (let seed = 1; seed <= 30; seed++) {
+          const p = generateRectPuzzle(d, mulberry32(seed), undefined, pattern)
+          const areas = findRectangles(p.grid, p.target)
+          const { distinct, maxShare } = compositionStats(p.grid, areas)
+          // 개수·겹침은 언제나 맞는다
+          expect(areas.length).toBeGreaterThanOrEqual(c.answerMin)
+          expect(areas.length).toBeLessThanOrEqual(c.answerMax)
+          expect(overlapRatio(areas)).toBeGreaterThanOrEqual(c.minOverlap)
+          if (distinct < c.minDistinct || distinct < c.minDistinctRatio * areas.length || maxShare > c.maxSameShare) fails++
+        }
+        // 규칙을 하나로 고정했을 때만 드물게 다양성 조건을 못 맞출 수 있다(무작위로 고르면 다른 규칙으로 다시 만든다)
+        expect(fails, `${d} ${pattern}`).toBeLessThanOrEqual(5)
       }
+    }
+  }, 20000)
+
+  it("규칙 무늬: 줄무늬·바둑판·대각선·덩어리·대칭은 숫자 3가지 이하, steps·gradient 는 한 칸 옮길 때 1씩 바뀐다", () => {
+    const rnd = mulberry32(11)
+    for (const pattern of ["rows", "cols", "checker", "diagonal", "blocks", "mirror"] as const) {
+      for (let i = 0; i < 20; i++) expect(new Set(patternValues(pattern, 6, 6, 6, rnd).flat()).size, pattern).toBeLessThanOrEqual(3)
+    }
+    const step = (a: number, b: number, max: number) => (b - a + max) % max
+    for (let i = 0; i < 20; i++) {
+      const g = patternValues("gradient", 5, 5, 5, rnd)
+      // 대각선 방향으로는 같은 숫자, 아래로는 1씩 커진다(끝에서 1로 돌아감)
+      for (let r = 0; r < 4; r++) for (let c = 0; c < 5; c++) expect(step(g[r][c], g[r + 1][c], 5)).toBe(1)
+      const s = patternValues("steps", 5, 5, 5, rnd)
+      const byRow = s.every((row) => row.every((v) => v === row[0]))
+      const line = byRow ? s.map((row) => row[0]) : s[0]
+      const d = step(line[0], line[1], 5)
+      expect([1, 4]).toContain(d) // +1 또는 -1
+      for (let k = 1; k < 4; k++) expect(step(line[k], line[k + 1], 5)).toBe(d)
     }
   })
 
   it("바둑판 규칙은 이웃한 두 칸이 늘 다르고 대각선은 같다", () => {
-    const p = generateRectPuzzle("hard", mulberry32(3), undefined, "checker")
-    p.grid.forEach((row, r) =>
+    const g = patternValues("checker", 5, 6, 5, mulberry32(3))
+    g.forEach((row, r) =>
       row.forEach((v, c) => {
-        const right = row[c + 1]
-        const diag = p.grid[r + 1]?.[c + 1]
-        if (v && right) expect(right).not.toBe(v) // 빈칸(0)은 건너뛴다
-        if (v && diag) expect(diag).toBe(v)
+        if (c + 1 < row.length) expect(row[c + 1]).not.toBe(v)
+        if (r + 1 < g.length && c + 1 < row.length) expect(g[r + 1][c + 1]).toBe(v)
       }),
     )
+  })
+
+  it("숫자 조합 통계", () => {
+    const grid = [
+      [2, 2, 2],
+      [1, 3, 0],
+    ]
+    const areas = [
+      { top: 0, left: 0, bottom: 0, right: 1 }, // 2+2
+      { top: 0, left: 1, bottom: 0, right: 2 }, // 2+2
+      { top: 1, left: 1, bottom: 1, right: 2 }, // 3(+빈칸)
+      { top: 0, left: 0, bottom: 1, right: 0 }, // 2+1
+    ]
+    expect(compositionStats(grid, areas)).toEqual({ distinct: 3, maxShare: 0.5 })
+    expect(compositionStats(grid, [])).toEqual({ distinct: 0, maxShare: 0 })
   })
 
   it("겹침 비율", () => {

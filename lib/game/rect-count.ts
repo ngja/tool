@@ -33,16 +33,26 @@ export type RectConfig = {
   answerMax: number
   /** 정답 직사각형 중 다른 정답과 겹치는 것의 최소 비율 */
   minOverlap: number
+  /** 정답들이 담은 숫자 조합이 적어도 몇 가지여야 하는지 */
+  minDistinct: number
+  /** 정답 수 대비 서로 다른 숫자 조합의 최소 비율 */
+  minDistinctRatio: number
+  /** 같은 숫자 조합의 정답이 차지할 수 있는 최대 비율 */
+  maxSameShare: number
+  /** 반복 무늬에서 규칙을 깨는 칸 수 범위 */
+  noise: [number, number]
 }
 
 /**
  * 숫자 배치 규칙. 아무렇게나 흩뿌리지 않고 무늬를 만들어, 합을 줄·덩어리 단위로 셀 수 있게 한다.
  * rows/cols: 줄무늬, checker: 바둑판, diagonal: 대각선으로 반복, blocks: 2칸 덩어리,
- * mirror: 좌우(가끔 상하도) 대칭, accent: 같은 숫자 바탕에 큰 숫자 몇 개
+ * mirror: 좌우(가끔 상하도) 대칭, accent: 같은 숫자 바탕에 큰 숫자 몇 개,
+ * steps: 줄마다 1씩 커지는(또는 작아지는) 숫자, gradient: 대각선으로 1씩 커지는 숫자.
+ * steps·gradient 는 규칙적이면서도 옮길 때마다 담기는 숫자가 달라져, 정답들이 서로 다른 숫자 조합이 된다.
  */
-export type RectPattern = "rows" | "cols" | "checker" | "diagonal" | "blocks" | "mirror" | "accent"
+export type RectPattern = "rows" | "cols" | "checker" | "diagonal" | "blocks" | "mirror" | "accent" | "steps" | "gradient"
 
-export const RECT_PATTERNS: RectPattern[] = ["rows", "cols", "checker", "diagonal", "blocks", "mirror", "accent"]
+export const RECT_PATTERNS: RectPattern[] = ["rows", "cols", "checker", "diagonal", "blocks", "mirror", "accent", "steps", "gradient"]
 
 export const RECT_DIFFICULTIES: Record<RectDifficulty, RectConfig> = {
   easy: {
@@ -53,12 +63,16 @@ export const RECT_DIFFICULTIES: Record<RectDifficulty, RectConfig> = {
     minCells: 10,
     maxCells: 16,
     maxValue: 4,
-    patterns: ["rows", "cols", "checker", "accent"],
+    patterns: ["rows", "cols", "accent", "steps", "gradient"],
     targetMin: 4,
     targetMax: 12,
     answerMin: 3,
     answerMax: 5,
     minOverlap: 0.6,
+    minDistinct: 2,
+    minDistinctRatio: 0.6,
+    maxSameShare: 0.4,
+    noise: [0, 1],
   },
   normal: {
     label: "중",
@@ -68,12 +82,16 @@ export const RECT_DIFFICULTIES: Record<RectDifficulty, RectConfig> = {
     minCells: 16,
     maxCells: 24,
     maxValue: 5,
-    patterns: ["rows", "cols", "checker", "diagonal", "blocks", "mirror", "accent"],
+    patterns: ["rows", "cols", "checker", "diagonal", "blocks", "mirror", "accent", "steps", "gradient"],
     targetMin: 6,
     targetMax: 18,
     answerMin: 4,
     answerMax: 8,
     minOverlap: 0.7,
+    minDistinct: 3,
+    minDistinctRatio: 0.6,
+    maxSameShare: 0.34,
+    noise: [1, 2],
   },
   hard: {
     label: "상",
@@ -83,12 +101,16 @@ export const RECT_DIFFICULTIES: Record<RectDifficulty, RectConfig> = {
     minCells: 24,
     maxCells: 34,
     maxValue: 6,
-    patterns: ["checker", "diagonal", "blocks", "mirror", "accent"],
+    patterns: ["diagonal", "blocks", "mirror", "accent", "steps", "gradient"],
     targetMin: 8,
     targetMax: 24,
     answerMin: 6,
     answerMax: 12,
-    minOverlap: 0.75,
+    minOverlap: 0.7,
+    minDistinct: 4,
+    minDistinctRatio: 0.6,
+    maxSameShare: 0.25,
+    noise: [1, 3],
   },
 }
 
@@ -455,7 +477,7 @@ function palette(rnd: () => number, n: number, max: number): number[] {
 }
 
 /** 판 틀(rows×cols) 전체에 규칙대로 숫자를 채운다. 빈 곳은 나중에 지운다 */
-function patternValues(pattern: RectPattern, rows: number, cols: number, max: number, rnd: () => number): number[][] {
+export function patternValues(pattern: RectPattern, rows: number, cols: number, max: number, rnd: () => number): number[][] {
   const at = (f: (r: number, c: number) => number) => Array.from({ length: rows }, (_, r) => Array.from({ length: cols }, (_, c) => f(r, c)))
   switch (pattern) {
     case "rows":
@@ -490,6 +512,19 @@ function patternValues(pattern: RectPattern, rows: number, cols: number, max: nu
       const both = rnd() < 0.4
       return at((r, c) => half[both ? Math.min(r, rows - 1 - r) : r][Math.min(c, cols - 1 - c)])
     }
+    case "steps": {
+      // 줄마다 1씩 커지거나 작아진다(끝까지 가면 1로 돌아간다)
+      const byRow = rnd() < 0.5
+      const start = randInt(rnd, 0, max - 1)
+      const dir = rnd() < 0.5 ? 1 : -1
+      return at((r, c) => 1 + ((((start + dir * (byRow ? r : c)) % max) + max) % max))
+    }
+    case "gradient": {
+      // 오른쪽 아래(또는 왼쪽 아래)로 갈수록 1씩 커진다
+      const start = randInt(rnd, 0, max - 1)
+      const flip = rnd() < 0.5
+      return at((r, c) => 1 + ((start + r + (flip ? cols - 1 - c : c)) % max))
+    }
     case "accent": {
       // 같은 숫자 바탕에 큰 숫자 2~4개
       const base = randInt(rnd, 1, 2)
@@ -510,9 +545,41 @@ export function overlapRatio(areas: RectArea[]): number {
   return overlapping / areas.length
 }
 
+/** 정답 하나가 담은 숫자 조합(빈칸 0 은 빼고 크기순). 같은 조합이면 사실상 같은 정답의 반복이다 */
+const composition = (grid: RectCell[][], a: RectArea) => {
+  const values: number[] = []
+  for (let r = a.top; r <= a.bottom; r++) for (let c = a.left; c <= a.right; c++) if (grid[r][c]) values.push(grid[r][c]!)
+  return values.sort((x, y) => x - y).join(",")
+}
+
+/** 정답들의 숫자 조합 가짓수와, 가장 많이 겹친 조합의 비율 */
+export function compositionStats(grid: RectCell[][], areas: RectArea[]): { distinct: number; maxShare: number } {
+  if (areas.length === 0) return { distinct: 0, maxShare: 0 }
+  const counts = new Map<string, number>()
+  for (const a of areas) {
+    const key = composition(grid, a)
+    counts.set(key, (counts.get(key) ?? 0) + 1)
+  }
+  return { distinct: counts.size, maxShare: Math.max(...counts.values()) / areas.length }
+}
+
+/** 반복 무늬 몇 칸에 규칙을 깨는 숫자를 넣는다(옮겨도 똑같은 정답만 나오지 않도록) */
+function addNoise(grid: RectCell[][], count: number, max: number, rnd: () => number) {
+  const cells: [number, number][] = []
+  grid.forEach((row, r) => row.forEach((v, c) => v && cells.push([r, c])))
+  for (let i = 0; i < count && cells.length > 0; i++) {
+    const [r, c] = cells.splice(Math.floor(rnd() * cells.length), 1)[0]
+    const old = grid[r][c]!
+    let v = randInt(rnd, 1, max - 1)
+    if (v >= old) v++
+    grid[r][c] = v
+  }
+}
+
 /**
  * 새 숫자판과 타깃 넘버를 만든다. 판 배치는 문제마다 바뀌고(빈칸 무늬 직사각형, 도형, 통로), 숫자는 규칙 무늬로 채운다.
- * 정답 개수가 난이도 범위 안이고 정답 직사각형끼리 많이 겹치는 타깃만 고른다(겹칠수록 잘 뽑힌다).
+ * 정답 개수가 난이도 범위 안이고, 정답 직사각형끼리 많이 겹치며, 정답들이 서로 다른 숫자 조합인 타깃만 고른다
+ * (겹칠수록, 모양·조합이 다양할수록 잘 뽑힌다).
  * avoidKey 와 같은 문제(직전 문제)는 다시 내지 않는다.
  */
 export function generateRectPuzzle(
@@ -525,9 +592,14 @@ export function generateRectPuzzle(
   const c = RECT_DIFFICULTIES[difficulty]
   const fill = (board: BoardCell[][], p: RectPattern): RectCell[][] => {
     const values = patternValues(p, board.length, board[0].length, c.maxValue, rnd)
-    return board.map((row, r) => row.map((k, col) => (k === "num" ? values[r][col] : k === "blank" ? 0 : null)))
+    const grid = board.map((row, r) => row.map((k, col) => (k === "num" ? values[r][col] : k === "blank" ? 0 : null)))
+    // 바탕+강조(accent)는 이미 불규칙하고, steps·gradient 는 옮길 때마다 숫자가 달라지니 반복 무늬에만 넣는다
+    if (p !== "accent" && p !== "steps" && p !== "gradient") addNoise(grid, randInt(rnd, c.noise[0], c.noise[1]), c.maxValue, rnd)
+    return grid
   }
-  for (let attempt = 0; attempt < 300; attempt++) {
+  // 다양성 조건까지는 못 맞춰도 개수·겹침은 맞는 문제(모두 실패했을 때 낸다)
+  let relaxed: RectPuzzle | null = null
+  for (let attempt = 0; attempt < 800; attempt++) {
     const board = generateBoard(difficulty, rnd, layout)
     const grid = fill(board, pattern ?? c.patterns[Math.floor(rnd() * c.patterns.length)])
     const candidates: { target: number; weight: number }[] = []
@@ -538,9 +610,14 @@ export function generateRectPuzzle(
       const areas = findRectangles(grid, t)
       const ratio = overlapRatio(areas)
       if (ratio < c.minOverlap) continue
-      // 정답 모양(가로×세로)이 여러 가지면 조금 더 잘 뽑는다
+      if (!relaxed && !(avoidKey && rectKey({ grid, target: t }) === avoidKey)) relaxed = { grid, target: t }
+      // 같은 숫자 조합만 되풀이되는 타깃은 버린다
+      const { distinct, maxShare } = compositionStats(grid, areas)
+      if (distinct < c.minDistinct || distinct < c.minDistinctRatio * areas.length || maxShare > c.maxSameShare) continue
+      // 정답 모양(가로×세로)과 숫자 조합이 여러 가지일수록 잘 뽑는다
       const shapes = new Set(areas.map((x) => `${x.bottom - x.top}x${x.right - x.left}`)).size
-      candidates.push({ target: t, weight: ratio * ratio * (1 + 0.5 * Math.min(shapes - 1, 3)) })
+      const variety = (1 + 0.5 * Math.min(shapes - 1, 3)) * (distinct / areas.length)
+      candidates.push({ target: t, weight: ratio * ratio * variety })
     }
     if (candidates.length === 0) continue
     let pick = rnd() * candidates.reduce((s, x) => s + x.weight, 0)
@@ -549,8 +626,9 @@ export function generateRectPuzzle(
     if (avoidKey && rectKey(puzzle) === avoidKey) continue
     return puzzle
   }
-  // 거의 일어나지 않지만, 조건을 못 맞추면 범위만 맞는 문제라도 낸다
-  const grid = fill(toBoard(fullMask(c.rows, c.cols)), "checker")
+  // 거의 일어나지 않지만, 조건을 못 맞추면 가까운 문제라도 낸다
+  if (relaxed) return relaxed
+  const grid = fill(toBoard(fullMask(c.rows, c.cols)), "steps")
   const counts = sumCounts(grid)
   let target = c.targetMin
   for (let t = c.targetMin; t <= c.targetMax; t++) if ((counts.get(t) ?? 0) >= c.answerMin) target = t
