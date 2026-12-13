@@ -3,7 +3,9 @@
 import {
   ANIMAL_COUNT,
   CELLS,
+  NO_TILES,
   SIZE,
+  SLIDE_STEP_LIMIT,
   SOLVE_MAX_DEPTH,
   SOLVE_MAX_STATES,
   isSolved,
@@ -54,6 +56,124 @@ export function fastSlide(table: Uint8Array, positions: ArrayLike<number>, anima
   return stop
 }
 
+/** 타일이 하나라도 있는 보드인가 (없으면 slideTable·fastSlide 그대로) */
+function hasTiles(board: Board): boolean {
+  const t = board.tiles
+  return !!t && t.snow.length + t.slopes.length + t.tunnels.length > 0
+}
+
+/**
+ * 타일 보드의 미끄러짐 표. 칸·방향·색(index = (cell * 4 + dir) * 4 + color)마다
+ * 혼자 미끄러질 때 slidePath 가 하는 점유 검사를 순서대로 적어 둔다:
+ * cells[i] 에 다른 동물이 있으면 stops[i] 에서 멈춘다 (경사판 꺾인 다음 칸 → 경사판 직전 칸,
+ * 굴 출구 → 입구 직전 칸 포함). 아무 검사에도 안 걸리면 end.
+ * 다른 동물이 있어도 첫 걸림 전까지는 혼자일 때와 똑같이 움직이므로 결과가 slide 와 같다.
+ * 같은 칸은 처음 검사만 남기고, 출발 칸(자기 자리)은 빼 둔다.
+ */
+export type PathTable = { start: Uint32Array; len: Uint16Array; end: Uint8Array; cells: Uint8Array; stops: Uint8Array }
+
+/** 경사판에서 꺾인 방향: [kind][들어온 방향] (0 = "/", 1 = "\\") */
+const DEFLECT = [
+  [1, 0, 3, 2],
+  [3, 2, 1, 0],
+]
+
+export function pathTable(board: Board): PathTable {
+  const walls = board.walls
+  const tiles = board.tiles ?? NO_TILES
+  const snow = new Uint8Array(CELLS)
+  const slopeKind = new Int8Array(CELLS).fill(-1)
+  const slopeColor = new Int8Array(CELLS)
+  const tunnelExit = new Int16Array(CELLS).fill(-1)
+  for (const c of tiles.snow) snow[c] = 1
+  // slidePath 의 find 처럼 같은 칸이 겹치면 앞의 것
+  for (const s of tiles.slopes) {
+    if (slopeKind[s.cell] >= 0) continue
+    slopeKind[s.cell] = s.kind === "/" ? 0 : 1
+    slopeColor[s.cell] = s.color
+  }
+  for (const [a, b] of tiles.tunnels) {
+    if (tunnelExit[a] < 0) tunnelExit[a] = b
+    if (tunnelExit[b] < 0) tunnelExit[b] = a
+  }
+  const blocked = (cell: number, dir: number): boolean => {
+    if (walls[cell] & (1 << dir)) return true
+    const x = (cell & 15) + (dir === 1 ? 1 : dir === 3 ? -1 : 0)
+    const y = (cell >> 4) + (dir === 2 ? 1 : dir === 0 ? -1 : 0)
+    return x < 0 || x >= SIZE || y < 0 || y >= SIZE
+  }
+
+  const count = CELLS * 4 * ANIMAL_COUNT
+  const start = new Uint32Array(count)
+  const len = new Uint16Array(count)
+  const end = new Uint8Array(count)
+  const cells: number[] = []
+  const stops: number[] = []
+  const seenAt = new Uint16Array(CELLS) // 이 경로에서 이미 적은 칸 (p + 1)
+
+  for (let from = 0; from < CELLS; from++) {
+    for (let dir = 0; dir < 4; dir++) {
+      for (let color = 0; color < ANIMAL_COUNT; color++) {
+        const p = (from * 4 + dir) * ANIMAL_COUNT + color
+        const mark = p + 1
+        start[p] = cells.length
+        const check = (cell: number, stop: number) => {
+          if (cell === from || seenAt[cell] === mark) return
+          seenAt[cell] = mark
+          cells.push(cell)
+          stops.push(stop)
+        }
+        // slidePath 와 같은 순서: 벽 → 점유 → 눈더미 → 다른 색 경사판 → 굴 → 한 칸
+        let c = from
+        let d = dir
+        let steps = 0
+        for (; steps < SLIDE_STEP_LIMIT; steps++) {
+          if (blocked(c, d)) break
+          const n = c + STEP[d]
+          check(n, c)
+          if (snow[n]) {
+            c = n
+            break
+          }
+          if (slopeKind[n] >= 0 && slopeColor[n] !== color) {
+            const d2 = DEFLECT[slopeKind[n]][d]
+            if (blocked(n, d2)) break
+            check(n + STEP[d2], c)
+            c = n
+            d = d2
+            continue
+          }
+          const exit = tunnelExit[n]
+          if (exit >= 0) {
+            check(exit, c)
+            c = exit
+            continue
+          }
+          c = n
+        }
+        end[p] = c
+        len[p] = cells.length - start[p]
+      }
+    }
+  }
+  return { start, len, end, cells: Uint8Array.from(cells), stops: Uint8Array.from(stops) }
+}
+
+/** 타일 보드에서 slide 와 같은 결과 (pathTable 기반) */
+export function pathSlide(table: PathTable, positions: ArrayLike<number>, animal: number, dir: number): number {
+  const p = (positions[animal] * 4 + dir) * ANIMAL_COUNT + animal
+  const { cells, stops } = table
+  const s = table.start[p]
+  const e = s + table.len[p]
+  for (let i = s; i < e; i++) {
+    const c = cells[i]
+    for (let j = 0; j < positions.length; j++) {
+      if (j !== animal && positions[j] === c) return stops[i]
+    }
+  }
+  return table.end[p]
+}
+
 const HASH_MUL = 0x9e3779b1
 
 /**
@@ -72,7 +192,9 @@ export function solve(
   const maxStates = limits.maxStates ?? SOLVE_MAX_STATES
   if (maxDepth < 1) return { moves: null }
 
-  const table = slideTable(board)
+  const tiled = hasTiles(board)
+  const table = tiled ? null : slideTable(board)
+  const paths = tiled ? pathTable(board) : null
   const color = target.color
   const goal = target.cell
 
@@ -193,7 +315,7 @@ export function solve(
     for (let animal = 0; animal < ANIMAL_COUNT; animal++) {
       const from = cur[animal]
       for (let dir = 0; dir < 4; dir++) {
-        const to = fastSlide(table, cur, animal, dir)
+        const to = table ? fastSlide(table, cur, animal, dir) : pathSlide(paths!, cur, animal, dir)
         if (to === from) continue
         if (to === goal && (color === null || color === animal)) return { moves: path(head, animal * 4 + dir) }
 
