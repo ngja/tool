@@ -2,6 +2,7 @@
 
 import { Footprints, Snowflake, Smartphone, Timer, Trophy } from "lucide-react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { SOLVE_MAX_DEPTH } from "@/lib/game/ice-slide"
 import { ICE_BASE_PATH } from "@/lib/game/ice-slide-online"
 import { OnlineCard } from "../_party/online-card"
 
@@ -52,9 +53,9 @@ export default function IceSlidePage() {
                 <li>라운드마다 목표(색과 모양)가 하나 공개돼요. 그 색 동물(무지개 목표는 아무 동물)이 목표 칸에 멈추면 도착이에요. 지나가기만 하면 아니에요.</li>
                 <li>모두 머릿속으로 풀어 보고 &quot;N번 만에 갈 수 있다&quot;를 입찰해요. 첫 입찰부터 60초 타이머가 돌고, 더 적은 수가 나오면 다시 60초로 돌아가요. 입찰은 낮추기만 할 수 있어요.</li>
                 <li>타이머가 끝나면 가장 적게 부른 사람(같으면 먼저 부른 사람)이 3초 준비 뒤 60초 안에 자기 휴대폰으로 시연해요. 입찰한 횟수 안에 도착하면 그 순간 성공이에요. 되돌리기는 마지막 이동을 하나씩 취소해요.</li>
-                <li>시간이 끝나거나 포기하면 동물이 라운드 시작 위치로 돌아가고 다음 입찰자가 시연해요. 성공하면 그 목표를 얻어요. 아무도 성공하지 못하면 목표는 버려지고 최적해를 보여 줘요.</li>
+                <li>시간이 끝나거나 포기하면 동물이 라운드 시작 위치로 돌아가고 다음 입찰자가 시연해요. 성공하면 그 목표를 얻어요. 아무도 성공하지 못하면 목표는 버려지고, {SOLVE_MAX_DEPTH}번 안에 풀리는 해답이 있으면 그 최적해를 보여 줘요.</li>
                 <li>진행자는 입찰 중 &quot;입찰 마감&quot;으로 바로 시연으로 넘길 수 있어요. 위치 모드는 이어가기(앞 라운드가 끝난 위치에서 시작) 또는 매 라운드 무작위 중에서 골라요.</li>
-                <li>목표를 모두 쓰면 끝나요. 얻은 목표가 가장 많은 사람이 이겨요. 게임 중에도 새로 들어올 수 있어요.</li>
+                <li>정한 목표 수만큼 라운드를 하면 끝나요. 얻은 목표가 가장 많은 사람이 이겨요. 게임 중에도 새로 들어올 수 있어요.</li>
               </ol>
             </CardContent>
           </Card>
