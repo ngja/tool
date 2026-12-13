@@ -64,6 +64,57 @@ export function expandMove(board: Board, positions: Positions, move: Move): Moti
   return frames
 }
 
+/** 두 프레임 사이에 움직인 동물(정확히 한 마리일 때만, 아니면 null) */
+function movedAnimal(prev: Positions, next: Positions): number | null {
+  let moved: number | null = null
+  for (let a = 0; a < next.length; a++) {
+    if (prev[a] === next[a]) continue
+    if (moved !== null) return null
+    moved = a
+  }
+  return moved
+}
+
+/** 같은 행·열의 두 칸 사이 방향(같은 줄이 아니거나 같은 칸이면 null) */
+function dirBetween(from: number, to: number): Dir | null {
+  const dx = (to % SIZE) - (from % SIZE)
+  const dy = Math.floor(to / SIZE) - Math.floor(from / SIZE)
+  if (dx !== 0 && dy !== 0) return null
+  if (dx > 0) return 1
+  if (dx < 0) return 3
+  if (dy > 0) return 2
+  if (dy < 0) return 0
+  return null
+}
+
+/**
+ * frames[i] 가 frames[i - 1] 과 같은 이동의 이어지는 구간인지(경사판에서 꺾여 계속, 굴 출구로 순간이동, 굴에서 나와 계속).
+ * 화면이 이동 사이에만 쉬고 한 이동 안에서는 끊김 없이 미끄러지게 쓴다. frames[0] 은 출발 위치
+ */
+export function continuesMove(board: Board, frames: MotionFrame[], i: number): boolean {
+  if (i < 2 || i >= frames.length) return false
+  const cur = frames[i]
+  if (cur.teleport) return true
+  const prev = frames[i - 1]
+  const a = movedAnimal(prev.positions, cur.positions)
+  if (a === null || movedAnimal(frames[i - 2].positions, prev.positions) !== a) return false
+  const at = prev.positions[a]
+  // 다른 색 경사판 칸에는 멈추지 않으므로 거기서 이어진다
+  if ((board.tiles ?? NO_TILES).slopes.some((s) => s.cell === at && s.color !== a)) return true
+  // 굴 출구에서 들어간 방향 그대로 계속(출구에서 멈췄다면 그 방향은 막혀 있어 새 이동일 수 없다)
+  if (prev.teleport && i >= 3) {
+    const into = dirBetween(frames[i - 3].positions[a], frames[i - 2].positions[a])
+    return into !== null && into === dirBetween(at, cur.positions[a])
+  }
+  return false
+}
+
+/** 순위의 보너스 표시. 예: "+1 보너스", "+1 보너스 ×2". 없으면 빈 문자열 */
+export function bonusLabel(bonuses: number): string {
+  if (bonuses <= 0) return ""
+  return bonuses === 1 ? "+1 보너스" : `+1 보너스 ×${bonuses}`
+}
+
 /** 시작 위치부터 이동을 하나씩 적용한 프레임들(첫 프레임 = 시작). 제자리 이동은 프레임이 없다 */
 export function replayFrames(board: Board, start: Positions, moves: Move[]): MotionFrame[] {
   const frames: MotionFrame[] = [{ positions: start, teleport: false }]

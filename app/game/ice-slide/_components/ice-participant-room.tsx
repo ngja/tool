@@ -11,14 +11,15 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { cn } from "@/lib/utils"
 import { useRoomEvents, useWakeLock } from "@/lib/buzzer/hooks"
-import { BID_MAX, BID_MIN, DEMO_SECS, type Board, type Dir, type Positions } from "@/lib/game/ice-slide"
-import { ANIMAL_NAMES, createResponseGate, engineBoard, ICE_BASE_PATH, resultLine, targetLabel } from "@/lib/game/ice-slide-online"
+import { BID_MAX, BID_MIN, DEMO_SECS, type Dir, type Positions } from "@/lib/game/ice-slide"
+import { ANIMAL_NAMES, bonusLabel, createResponseGate, ICE_BASE_PATH, resultLine, targetLabel } from "@/lib/game/ice-slide-online"
 import { describePartyError, isGoneError, partyApi, partyErrorCode } from "@/lib/game/party/api"
 import { useRemainingSeconds } from "@/lib/game/party/hooks"
 import type { IceBid, IceBidResult, IceBoard, IceDemo, IceMoveResult, IceMyView, IceRound, IceUndoResult, PartyEvent } from "@/lib/game/party/types"
 import { NameDialog, PARTY_NAME_KEY } from "../../_party/name-dialog"
 import { Animal, TargetIcon } from "./animals"
-import { IceBoardSvg } from "./ice-board"
+import { IceBoardSvg, useEngineBoard } from "./ice-board"
+import { RuleBadges, TileLegend } from "./tiles"
 import { useDeadlineTick } from "./use-deadline-tick"
 import { useSolutionReplay, type SolutionReplay } from "./use-solution-replay"
 
@@ -214,7 +215,7 @@ export function IceParticipantPage({ code: rawCode }: { code: string }) {
         {mine && board?.status !== "lobby" && (
           <Badge variant="secondary" className="gap-1">
             <Trophy className="h-3.5 w-3.5" />
-            {mine.rank}위 · 목표 {mine.score}개
+            {mine.rank}위 · {mine.score}점
           </Badge>
         )}
       </div>
@@ -341,7 +342,7 @@ function Playing({
   onChanged: () => Promise<void>
 }) {
   const round = board.round
-  const engine: Board | null = useMemo(() => engineBoard(board), [board])
+  const engine = useEngineBoard(board)
   const target = round && board.targets ? board.targets[round.target] : null
 
   const counting = !!round && (round.phase === "bidding" || round.phase === "demo")
@@ -402,6 +403,7 @@ function Playing({
 
   return (
     <>
+      <RuleBadges round={round} />
       <div
         className={cn("-mx-3 sm:mx-0", canMove && "touch-none")}
         onPointerDown={canMove ? onPointerDown : undefined}
@@ -470,6 +472,13 @@ function Playing({
               )}
               {round.phase === "demo" && demo && !myDemo && <Watching round={round} demo={demo} meId={meId} preparing={preparing} ready={ready} seconds={seconds} />}
               {round.phase === "result" && <RoundResult round={round} meId={meId} replay={replay} />}
+              {round.tiles.snow.length + round.tiles.slopes.length + round.tiles.tunnels.length > 0 && (
+                <Card>
+                  <CardContent className="pt-4 text-sm">
+                    <TileLegend tiles={round.tiles} />
+                  </CardContent>
+                </Card>
+              )}
             </>
           ) : (
             <Card>
@@ -845,7 +854,7 @@ function RoundResult({ round, meId, replay, ended = false }: { round: IceRound; 
   )
 }
 
-/** 순위: 얻은 목표 수와 목표 아이콘. 나는 굵게 */
+/** 순위: 점수(목표 + 보너스), 얻은 목표 아이콘, 보너스 개수. 나는 굵게 */
 function StandingsList({ board, meId }: { board: IceBoard; meId: string | null }) {
   if (board.standings.length === 0) return <p className="text-sm text-muted-foreground">아직 참가자가 없어요</p>
   return (
@@ -860,6 +869,7 @@ function StandingsList({ board, meId }: { board: IceBoard; meId: string | null }
           <span className="flex shrink-0 flex-wrap justify-end gap-0.5">
             {s.targets.map((t) => (board.targets?.[t] ? <TargetIcon key={t} target={board.targets[t]} size={18} /> : null))}
           </span>
+          {s.bonuses > 0 && <span className="shrink-0 whitespace-nowrap text-xs font-semibold text-amber-600 dark:text-amber-400">{bonusLabel(s.bonuses)}</span>}
           <span className="w-6 shrink-0 pr-1 text-right font-mono font-bold tabular-nums">{s.score}</span>
         </li>
       ))}
@@ -871,7 +881,7 @@ function StandingsList({ board, meId }: { board: IceBoard; meId: string | null }
 function Finished({ board, meId }: { board: IceBoard; meId: string | null }) {
   const mine = board.standings.find((s) => s.id === meId) ?? null
   const round = board.round
-  const engine: Board | null = useMemo(() => engineBoard(board), [board])
+  const engine = useEngineBoard(board)
   const replay = useSolutionReplay(engine, round)
   // _ice_finish 가 마지막 라운드 결과와 게임 끝을 한 번에 정하므로, 그 결과를 여기서 보여 준다
   const lastResult = round?.phase === "result" ? round : null
@@ -894,13 +904,14 @@ function Finished({ board, meId }: { board: IceBoard; meId: string | null }) {
       )}
       <Card>
         <CardContent className="space-y-2 pt-6 text-center">
-          <p className="text-sm text-muted-foreground">게임 끝 · 내가 얻은 목표</p>
-          <p className="text-3xl font-bold tabular-nums">{mine ? `${mine.score}개` : "-"}</p>
+          <p className="text-sm text-muted-foreground">게임 끝 · 내 점수</p>
+          <p className="text-3xl font-bold tabular-nums">{mine ? `${mine.score}점` : "-"}</p>
           {mine && mine.targets.length > 0 && (
             <div className="flex flex-wrap justify-center gap-1">
               {mine.targets.map((t) => (board.targets?.[t] ? <TargetIcon key={t} target={board.targets[t]} size={28} /> : null))}
             </div>
           )}
+          {mine && mine.bonuses > 0 && <p className="text-sm font-semibold text-amber-600 dark:text-amber-400">목표 {mine.targets.length}개, {bonusLabel(mine.bonuses)}</p>}
           {mine && <p className="font-semibold text-amber-600 dark:text-amber-400">{mine.rank}위</p>}
         </CardContent>
       </Card>

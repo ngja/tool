@@ -6,12 +6,13 @@ import { QRCodeSVG } from "qrcode.react"
 import { Play, Square } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
-import { DEMO_SECS, type Board } from "@/lib/game/ice-slide"
-import { engineBoard, resultLine, shouldAutoReplay, targetLabel } from "@/lib/game/ice-slide-online"
+import { DEMO_SECS } from "@/lib/game/ice-slide"
+import { bonusLabel, resultLine, shouldAutoReplay, targetLabel } from "@/lib/game/ice-slide-online"
 import { useRemainingSeconds } from "@/lib/game/party/hooks"
 import type { IceBid, IceBoard, IceRound } from "@/lib/game/party/types"
 import { Animal, TargetIcon } from "./animals"
-import { IceBoardSvg } from "./ice-board"
+import { IceBoardSvg, useEngineBoard } from "./ice-board"
+import { RuleBadges, TileLegend } from "./tiles"
 import { useSolutionReplay } from "./use-solution-replay"
 
 const formatClock = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`
@@ -73,7 +74,7 @@ function Lobby({ board, code, joinUrl }: { board: IceBoard; code: string; joinUr
 
 function Game({ board, hideSolution, autoReplay }: { board: IceBoard; hideSolution: boolean; autoReplay: boolean }) {
   const round = board.round
-  const engine: Board | null = engineBoard(board)
+  const engine = useEngineBoard(board)
   const target = round && board.targets ? board.targets[round.target] : null
 
   const replay = useSolutionReplay(engine, round, !hideSolution)
@@ -109,6 +110,9 @@ function Game({ board, hideSolution, autoReplay }: { board: IceBoard; hideSoluti
           </span>
         </header>
 
+        {/* 이번 라운드에 켜진 규칙과 타일 범례(게임이 끝나면 숨김) */}
+        {round && !ended && <RuleBadges round={round} large className="-mt-2" />}
+
         {target && board.status === "playing" && (
           <section aria-label="현재 목표" className="flex items-center gap-4">
             <TargetIcon target={target} size={72} />
@@ -122,6 +126,8 @@ function Game({ board, hideSolution, autoReplay }: { board: IceBoard; hideSoluti
             </div>
           </section>
         )}
+
+        {round && !ended && <TileLegend tiles={round.tiles} iconSize={36} className="text-base lg:text-lg" />}
 
         {ended && <Winners board={board} />}
         {/* 마지막 라운드는 결과와 게임 끝이 함께 오므로, 끝난 뒤에도 그 결과를 보여 준다 */}
@@ -271,7 +277,7 @@ function Winners({ board }: { board: IceBoard }) {
   )
 }
 
-/** 순위: 얻은 목표 수와 목표 아이콘 */
+/** 순위: 점수(목표 + 보너스), 얻은 목표 아이콘, 보너스 개수 */
 function Standings({ board }: { board: IceBoard }) {
   if (board.standings.length === 0) return null
   return (
@@ -285,6 +291,7 @@ function Standings({ board }: { board: IceBoard }) {
             <span className="flex shrink-0 flex-wrap justify-end gap-0.5">
               {s.targets.map((t) => (board.targets?.[t] ? <TargetIcon key={t} target={board.targets[t]} size={24} /> : null))}
             </span>
+            {s.bonuses > 0 && <span className="shrink-0 whitespace-nowrap text-base font-semibold text-amber-300">{bonusLabel(s.bonuses)}</span>}
             <span className="w-8 shrink-0 text-right font-mono font-bold tabular-nums">{s.score}</span>
           </li>
         ))}

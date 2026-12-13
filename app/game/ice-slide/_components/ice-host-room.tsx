@@ -17,7 +17,7 @@ import { cn } from "@/lib/utils"
 import { usePolling, useWakeLock } from "@/lib/buzzer/hooks"
 import { broadcastCooldownLeft } from "@/lib/buzzer/logic"
 import { DEMO_SECS, generateBoard, NO_COUNTS, SOLVE_MAX_DEPTH, TARGET_COUNTS, type Board, type Move, type PositionMode } from "@/lib/game/ice-slide"
-import { ANIMAL_NAMES, engineBoard, ICE_BASE_PATH, nextRoundPlan, resultLine, targetLabel } from "@/lib/game/ice-slide-online"
+import { ANIMAL_NAMES, bonusLabel, engineBoard, ICE_BASE_PATH, nextRoundPlan, resultLine, targetLabel } from "@/lib/game/ice-slide-online"
 import { describePartyError, partyApi, partyErrorCode, type PartyHostLinks } from "@/lib/game/party/api"
 import { useRemainingSeconds } from "@/lib/game/party/hooks"
 import { isFatalPartyError, stopWhenGone } from "@/lib/game/party/logic"
@@ -327,7 +327,7 @@ function IceHostRoom({ code }: { code: string }) {
           <Card>
             <CardHeader>
               <CardTitle>{ended ? "최종 순위" : lobby ? "참가자" : "참가자 · 순위"}</CardTitle>
-              <CardDescription>{lobby ? "게임을 시작하면 목표 0개로 시작해요" : "얻은 목표 수 순이에요. 중간에 들어온 참가자는 0개로 시작해요"}</CardDescription>
+              <CardDescription>{lobby ? "게임을 시작하면 목표 0개로 시작해요" : "점수(얻은 목표 + 최단 해 보너스) 순이에요. 중간에 들어온 참가자는 0점으로 시작해요"}</CardDescription>
             </CardHeader>
             <CardContent>
               {board.standings.length === 0 ? (
@@ -343,6 +343,9 @@ function IceHostRoom({ code }: { code: string }) {
                           <span className="flex shrink-0 flex-wrap justify-end gap-0.5">
                             {s.targets.map((t) => (board.targets?.[t] ? <TargetIcon key={t} target={board.targets[t]} size={18} /> : null))}
                           </span>
+                          {s.bonuses > 0 && (
+                            <span className="shrink-0 whitespace-nowrap text-xs font-semibold text-amber-600 dark:text-amber-400">{bonusLabel(s.bonuses)}</span>
+                          )}
                           <span className="w-6 shrink-0 text-right font-mono font-semibold tabular-nums">{s.score}</span>
                         </>
                       )}

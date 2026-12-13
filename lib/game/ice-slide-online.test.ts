@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest"
 import { applyMoves, generateBoard, NO_COUNTS, NO_TILES, reachesWithin1, isSolved, type Board, type Move, type Tiles } from "./ice-slide"
 import {
   ANIMAL_NAMES,
+  bonusLabel,
   COLOR_NAMES,
+  continuesMove,
   ICE_BASE_PATH,
   SHAPE_NAMES,
   createResponseGate,
@@ -57,7 +59,7 @@ describe("replayFrames", () => {
   const start = [0, 15, 240, 255]
   const moves: Move[] = [
     { animal: 0, dir: 2 },
-    { animal: 1, dir: 3 },
+    { animal: 3, dir: 3 },
     { animal: 2, dir: 1 },
     { animal: 0, dir: 1 },
   ]
@@ -468,5 +470,53 @@ describe("replayFrames with tiles", () => {
 describe("resultLine bonus", () => {
   it("보너스를 받았으면 문구", () => {
     expect(resultLine(round({ outcome: "success", demo: demo(3), solution_len: 3, bonus: true, bonus_awarded: true }))).toBe("최단 해! 보너스 +1")
+  })
+})
+
+describe("continuesMove", () => {
+  const start = [80, 255, 254, 253]
+  const tiled = (tiles: Tiles): Board => ({ ...emptyBoard, tiles })
+  const flags = (board: Board, moves: Move[]) => {
+    const frames = replayFrames(board, start, moves)
+    return frames.map((_, i) => continuesMove(board, frames, i))
+  }
+  it("타일이 없으면 모든 프레임이 새 이동", () => {
+    expect(flags(emptyBoard, [{ animal: 0, dir: 1 }, { animal: 0, dir: 2 }, { animal: 3, dir: 3 }])).toEqual([false, false, false, false])
+  })
+  it("다른 색 경사판에서 꺾인 구간은 이어지고, 다음 이동은 새 이동", () => {
+    const board = tiled({ snow: [], slopes: [{ cell: 85, color: 1, kind: "/" }], tunnels: [] })
+    // 80 → 85(꺾임) → 5, 그다음 왼쪽으로 0
+    expect(flags(board, [{ animal: 0, dir: 1 }, { animal: 0, dir: 3 }])).toEqual([false, false, true, false])
+  })
+  it("같은 색 경사판 칸에서 출발하면 새 이동", () => {
+    const board = tiled({ snow: [], slopes: [{ cell: 85, color: 0, kind: "/" }], tunnels: [] })
+    const frames = [start, [85, 255, 254, 253], [245, 255, 254, 253]].map((positions) => ({ positions, teleport: false }))
+    expect(continuesMove(board, frames, 2)).toBe(false)
+  })
+  it("굴 출구와 나와서 계속 미끄러지는 구간은 이어진다", () => {
+    const board = tiled({ snow: [], slopes: [], tunnels: [[83, 90]] })
+    // 80 → 83(입구) → 90(출구) → 95, 그다음 왼쪽: 90(입구) → 83(출구) → 80
+    expect(flags(board, [{ animal: 0, dir: 1 }, { animal: 0, dir: 3 }])).toEqual([false, false, true, true, false, true, true])
+  })
+  it("굴 출구에서 멈춘 뒤 다른 방향으로 움직이면 새 이동", () => {
+    const board = tiled({ snow: [], slopes: [], tunnels: [[83, 95]] })
+    expect(flags(board, [{ animal: 0, dir: 1 }, { animal: 0, dir: 2 }])).toEqual([false, false, true, false])
+  })
+  it("다른 동물이 움직이면 새 이동", () => {
+    const board = tiled({ snow: [], slopes: [], tunnels: [[83, 95]] })
+    expect(flags(board, [{ animal: 0, dir: 1 }, { animal: 3, dir: 3 }])).toEqual([false, false, true, false])
+  })
+  it("범위 밖은 false", () => {
+    const frames = replayFrames(emptyBoard, start, [{ animal: 0, dir: 1 }])
+    expect(continuesMove(emptyBoard, frames, 5)).toBe(false)
+    expect(continuesMove(emptyBoard, frames, 0)).toBe(false)
+  })
+})
+
+describe("bonusLabel", () => {
+  it("개수에 따라", () => {
+    expect(bonusLabel(0)).toBe("")
+    expect(bonusLabel(1)).toBe("+1 보너스")
+    expect(bonusLabel(2)).toBe("+1 보너스 ×2")
   })
 })
