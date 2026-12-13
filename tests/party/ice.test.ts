@@ -1,8 +1,18 @@
-// 얼음판 대소동(게임 ice) 통합 테스트: 테이블·시작·라운드 열기·넘기기·조회. 원격 Supabase 에 실제 익명 사용자와 방을 만든다(방은 끝나면 닫힌다).
+// 얼음판 대소동(게임 ice) 통합 테스트: 테이블·시작·라운드 열기·넘기기·조회, 입찰·시연·되돌리기·실패 처리. 원격 Supabase 에 실제 익명 사용자와 방을 만든다(방은 끝나면 닫힌다).
 import type { SupabaseClient } from "@supabase/supabase-js"
 import { describe, expect, test } from "vitest"
 import { mulberry32 } from "@/lib/game/cube-count"
-import { CENTER, applyMoves, generateBoard, planRound, type Board as Engine, type Positions } from "@/lib/game/ice-slide"
+import {
+  CENTER,
+  applyMoves,
+  generateBoard,
+  isSolved,
+  planRound,
+  slide,
+  type Board as Engine,
+  type Dir,
+  type Positions,
+} from "@/lib/game/ice-slide"
 import { solve } from "@/lib/game/ice-slide-solver"
 import { newAnonClient, rpc } from "../buzzer/helpers"
 import { createPartyRoom } from "./helpers"
@@ -10,6 +20,9 @@ import { createPartyRoom } from "./helpers"
 type Created = { code: string; host_secret: string; display_key: string }
 type Fx = { code: string; host: SupabaseClient; display: SupabaseClient; players: SupabaseClient[] }
 type Pair = [number, number]
+type Bid = { participant_id: string; name: string; value: number; failed: boolean }
+type DemoMove = { a: number; d: number; from: number; to: number }
+type Demo = { participant_id: string; name: string; bid: number; moves: DemoMove[]; undos: number }
 type Round = {
   number: number
   target: number
@@ -17,8 +30,8 @@ type Round = {
   phase: string
   remaining_ms: number | null
   ready_ms: number | null
-  bids: unknown[]
-  demo: unknown
+  bids: Bid[]
+  demo: Demo | null
   outcome: string | null
   winner_id: string | null
   final_positions: number[] | null
@@ -324,4 +337,398 @@ describe("얼음판 대소동: 시작·라운드", () => {
       expect((await board(f)).positions).toEqual(applyMoves(b, p.positions, p.moves))
     }
   }, 60000)
+})
+
+// ── 입찰과 시연 ─────────────────────────────────────────────
+
+type Result = { ok: boolean; reason?: string; positions?: number[]; solved?: boolean }
+
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+const bid = (c: SupabaseClient, code: string, value: number) => rpc<Result>(c, "ice_bid", { p_code: code, p_value: value })
+const tick = (c: SupabaseClient, code: string, number: number) => rpc<null>(c, "ice_tick", { p_code: code, p_number: number })
+const move = (c: SupabaseClient, code: string, animal: number, dir: number) =>
+  rpc<Result>(c, "ice_move", { p_code: code, p_animal: animal, p_dir: dir })
+const undo = (c: SupabaseClient, code: string) => rpc<Result>(c, "ice_undo", { p_code: code })
+const giveUp = (c: SupabaseClient, code: string) => rpc<Result>(c, "ice_give_up", { p_code: code })
+const closeBidding = (f: Fx, number: number) => rpc<null>(f.host, "ice_close_bidding", { p_code: f.code, p_number: number })
+const idOf = async (c: SupabaseClient, code: string) => (await my(c, code)).participant!.id
+const version = async (f: Fx) => (await hostView(f)).version
+const round = async (f: Fx) => (await board(f)).round!
+
+/** 참가자 n 명, 시드 보드로 시작하고 풀리는 1라운드를 연다 */
+async function playing(n: number, seed: number) {
+  const f = await room(n)
+  const b = generateBoard(mulberry32(seed))
+  await start(f, b)
+  const p = plan(b, null, [], mulberry32(seed * 3))
+  await openRound(f, 1, p.target, p.positions, p.pairs)
+  return { f, b, p, target: b.targets[p.target] }
+}
+
+/** 입찰들([참가자 번호, 값])을 차례로 넣고 입찰 마감으로 바로 시연으로 넘긴 뒤 준비 3초를 기다린다 */
+async function toDemo(f: Fx, bids: [number, number][]) {
+  for (const [i, value] of bids) expect(await bid(f.players[i], f.code, value)).toEqual({ ok: true, value })
+  await closeBidding(f, (await round(f)).number)
+  await wait(3200)
+}
+
+/** 움직이면서 목표에는 닿지 않는 이동 (rng 가 있으면 그중 무작위) */
+function safeMove(b: Engine, pos: Positions, target: Engine["targets"][number], rng?: () => number) {
+  const options: { animal: number; dir: Dir }[] = []
+  for (let animal = 0; animal < 4; animal++) {
+    for (const dir of [0, 1, 2, 3] as Dir[]) {
+      const to = slide(b, pos, animal, dir)
+      if (to === pos[animal]) continue
+      const next = pos.slice()
+      next[animal] = to
+      if (!isSolved(target, next)) options.push({ animal, dir })
+    }
+  }
+  if (options.length === 0) throw new Error("안전한 이동이 없음")
+  return options[rng ? Math.floor(rng() * options.length) : 0]
+}
+
+const withMove = (b: Engine, pos: Positions, m: { animal: number; dir: Dir }) =>
+  pos.map((c, i) => (i === m.animal ? slide(b, pos, m.animal, m.dir) : c))
+
+describe("입찰과 시연", () => {
+  test("첫 입찰이 bidding 과 60초 마감을 시작한다", async () => {
+    const { f } = await playing(1, 201)
+    expect(await bid(f.players[0], f.code, 5)).toEqual({ ok: true, value: 5 })
+    const rd = await round(f)
+    expect(rd.phase).toBe("bidding")
+    expect(rd.remaining_ms).toBeGreaterThanOrEqual(59000)
+    expect(rd.remaining_ms).toBeLessThanOrEqual(60000)
+    expect(rd.bids).toEqual([{ participant_id: await idOf(f.players[0], f.code), name: "I1", value: 5, failed: false }])
+    expect(rd.demo).toBeNull()
+  })
+
+  test("더 낮은 입찰은 마감을 리셋, 같거나 높은 입찰은 리셋하지 않는다, 내 입찰은 낮추기만", async () => {
+    const { f } = await playing(3, 202)
+    const [a, b, c] = f.players
+    await bid(a, f.code, 10)
+    await wait(2000)
+    expect(await bid(b, f.code, 12)).toEqual({ ok: true, value: 12 }) // 더 높음
+    expect((await round(f)).remaining_ms).toBeLessThanOrEqual(58500)
+    expect(await bid(c, f.code, 10)).toEqual({ ok: true, value: 10 }) // 최저와 같음
+    expect((await round(f)).remaining_ms).toBeLessThanOrEqual(58500)
+    expect(await bid(a, f.code, 10)).toEqual({ ok: false, reason: "not_lower" })
+    expect(await bid(a, f.code, 11)).toEqual({ ok: false, reason: "not_lower" })
+    expect(await bid(b, f.code, 11)).toEqual({ ok: true, value: 11 }) // 내 입찰은 낮췄지만 최저(10)보다 낮지는 않음
+    expect((await round(f)).remaining_ms).toBeLessThanOrEqual(58500)
+    expect(await bid(a, f.code, 8)).toEqual({ ok: true, value: 8 }) // 새 최저
+    const rd = await round(f)
+    expect(rd.remaining_ms).toBeGreaterThanOrEqual(59000)
+    expect(rd.bids.map((x) => [x.name, x.value])).toEqual([
+      ["I1", 8],
+      ["I3", 10],
+      ["I2", 11],
+    ])
+  })
+
+  test("동시 입찰: 두 사람이 동시에 낮은 수를 부르면 둘 다 기록되고 순서가 정해진다", async () => {
+    const { f } = await playing(3, 203)
+    const [a, b, c] = f.players
+    await bid(a, f.code, 10)
+    await wait(2500)
+    const same = await Promise.all([bid(b, f.code, 5), bid(c, f.code, 5)])
+    expect(same).toEqual([
+      { ok: true, value: 5 },
+      { ok: true, value: 5 },
+    ])
+    let rd = await round(f)
+    expect(rd.remaining_ms).toBeGreaterThanOrEqual(58500) // 리셋됨
+    expect(rd.bids.map((x) => x.value)).toEqual([5, 5, 10])
+    expect(new Set(rd.bids.slice(0, 2).map((x) => x.name))).toEqual(new Set(["I2", "I3"]))
+    expect(rd.bids[2].name).toBe("I1")
+
+    // 서로 다른 낮은 수를 동시에: 더 낮은 쪽이 1순위
+    const diff = await Promise.all([bid(b, f.code, 4), bid(c, f.code, 3)])
+    expect(diff).toEqual([
+      { ok: true, value: 4 },
+      { ok: true, value: 3 },
+    ])
+    rd = await round(f)
+    expect(rd.bids.map((x) => [x.name, x.value])).toEqual([
+      ["I3", 3],
+      ["I2", 4],
+      ["I1", 10],
+    ])
+    expect(rd.remaining_ms).toBeGreaterThanOrEqual(58500)
+  })
+
+  test("범위 밖 입찰은 invalid", async () => {
+    const { f } = await playing(1, 204)
+    const a = f.players[0]
+    for (const v of [0, 31, -1]) expect(await bid(a, f.code, v)).toEqual({ ok: false, reason: "invalid" })
+    expect((await round(f)).phase).toBe("thinking")
+    expect(await bid(a, f.code, 30)).toEqual({ ok: true, value: 30 })
+    expect(await bid(a, f.code, 1)).toEqual({ ok: true, value: 1 })
+    expect((await round(f)).bids.map((x) => x.value)).toEqual([1])
+    // 참가자가 아니면 입찰할 수 없다
+    await expect(bid(f.host, f.code, 3)).rejects.toThrow("not_participant")
+  })
+
+  test("마감 뒤 입찰은 closed, tick 이 demo 를 시작하고 시연자는 최저 입찰자", async () => {
+    const { f, p } = await playing(2, 205)
+    const [a, b] = f.players
+    await bid(b, f.code, 9)
+    await bid(a, f.code, 7)
+    // 마감 전 tick 은 아무 일 없음
+    const v = await version(f)
+    await tick(b, f.code, 1)
+    expect(await version(f)).toBe(v)
+
+    await wait((await round(f)).remaining_ms! + 1000)
+    expect(await bid(b, f.code, 3)).toEqual({ ok: false, reason: "closed" })
+    expect((await round(f)).phase).toBe("bidding") // 아직 아무도 tick 하지 않음
+
+    // 진행자가 아니라 참가자(1순위가 아닌 사람)의 tick 으로 넘어간다
+    await tick(b, f.code, 1)
+    const rd = await round(f)
+    expect(rd.phase).toBe("demo")
+    expect(rd.demo).toEqual({ participant_id: await idOf(a, f.code), name: "I1", bid: 7, moves: [], undos: 0 })
+    expect(rd.ready_ms).toBeGreaterThan(1500)
+    expect(rd.ready_ms).toBeLessThanOrEqual(3000)
+    expect(rd.remaining_ms).toBeGreaterThan(61500)
+    expect(rd.remaining_ms).toBeLessThanOrEqual(63000)
+    expect((await board(f)).positions).toEqual(p.positions)
+    expect(await bid(b, f.code, 2)).toEqual({ ok: false, reason: "closed" })
+  }, 90_000)
+
+  test("시연자가 아니면 not_demo, 준비 3초 전에는 not_ready", async () => {
+    const { f, b, p, target } = await playing(2, 206)
+    const [a, c] = f.players
+    const m = safeMove(b, p.positions, target)
+    expect(await move(a, f.code, m.animal, m.dir)).toEqual({ ok: false, reason: "not_demo" }) // thinking
+    await bid(a, f.code, 5)
+    await bid(c, f.code, 6)
+    expect(await move(a, f.code, m.animal, m.dir)).toEqual({ ok: false, reason: "not_demo" }) // bidding
+    await closeBidding(f, 1)
+    expect(await move(a, f.code, m.animal, m.dir)).toEqual({ ok: false, reason: "not_ready" })
+    expect(await move(c, f.code, m.animal, m.dir)).toEqual({ ok: false, reason: "not_demo" })
+    expect(await undo(a, f.code)).toEqual({ ok: false, reason: "empty" })
+    await expect(move(f.host, f.code, m.animal, m.dir)).rejects.toThrow("not_participant")
+
+    await wait(3200)
+    expect(await move(c, f.code, m.animal, m.dir)).toEqual({ ok: false, reason: "not_demo" })
+    for (const [animal, dir] of [[4, 0], [-1, 0], [0, 4], [0, -1]]) {
+      expect(await move(a, f.code, animal, dir)).toEqual({ ok: false, reason: "invalid" })
+    }
+    const next = withMove(b, p.positions, m)
+    expect(await move(a, f.code, m.animal, m.dir)).toEqual({ ok: true, positions: next, solved: false })
+  }, 30000)
+
+  test("ice_move 결과가 TS slide 와 같다", async () => {
+    const { f, b, p, target } = await playing(1, 207)
+    const a = f.players[0]
+    await toDemo(f, [[0, 30]])
+    const rng = mulberry32(77)
+    let pos = p.positions
+    const expected: DemoMove[] = []
+    for (let i = 0; i < 20; i++) {
+      const m = safeMove(b, pos, target, rng)
+      const next = withMove(b, pos, m)
+      expect(await move(a, f.code, m.animal, m.dir)).toEqual({ ok: true, positions: next, solved: false })
+      expected.push({ a: m.animal, d: m.dir, from: pos[m.animal], to: next[m.animal] })
+      pos = next
+    }
+    const shown = await board(f)
+    expect(shown.positions).toEqual(pos)
+    expect(shown.round!.demo).toMatchObject({ bid: 30, moves: expected, undos: 0 })
+  }, 40000)
+
+  test("제자리 이동은 no_move, 입찰값 초과는 limit, 되돌리기는 하나씩", async () => {
+    const { f, b, p, target } = await playing(1, 208)
+    const a = f.players[0]
+    await toDemo(f, [[0, 2]])
+    const m1 = safeMove(b, p.positions, target)
+    const pos1 = withMove(b, p.positions, m1)
+    expect(await move(a, f.code, m1.animal, m1.dir)).toEqual({ ok: true, positions: pos1, solved: false })
+    // 막힌 쪽으로 다시 = 제자리
+    expect(await move(a, f.code, m1.animal, m1.dir)).toEqual({ ok: false, reason: "no_move" })
+    const m2 = safeMove(b, pos1, target)
+    const pos2 = withMove(b, pos1, m2)
+    expect(await move(a, f.code, m2.animal, m2.dir)).toEqual({ ok: true, positions: pos2, solved: false })
+    const m3 = safeMove(b, pos2, target)
+    expect(await move(a, f.code, m3.animal, m3.dir)).toEqual({ ok: false, reason: "limit" })
+
+    expect(await undo(a, f.code)).toEqual({ ok: true, positions: pos1 })
+    expect((await round(f)).demo).toMatchObject({ moves: [{ a: m1.animal, d: m1.dir }], undos: 1 })
+    expect(await undo(a, f.code)).toEqual({ ok: true, positions: p.positions })
+    const rd = await round(f)
+    expect(rd.demo).toMatchObject({ moves: [], undos: 2 })
+    expect((await board(f)).positions).toEqual(p.positions)
+    expect(await undo(a, f.code)).toEqual({ ok: false, reason: "empty" })
+    // 되돌린 만큼 다시 움직일 수 있다
+    expect(await move(a, f.code, m1.animal, m1.dir)).toEqual({ ok: true, positions: pos1, solved: false })
+  }, 30000)
+
+  test("도착하면 바로 success, 점수 1, 도착 뒤 이동 거절", async () => {
+    const { f, b, p } = await playing(2, 209)
+    const [a, c] = f.players
+    await toDemo(f, [
+      [0, p.moves.length],
+      [1, p.moves.length + 3],
+    ])
+    let pos = p.positions
+    for (let i = 0; i < p.moves.length; i++) {
+      const m = p.moves[i]
+      pos = withMove(b, pos, m)
+      expect(await move(a, f.code, m.animal, m.dir)).toEqual({ ok: true, positions: pos, solved: i === p.moves.length - 1 })
+    }
+    const aId = await idOf(a, f.code)
+    const shown = await board(f)
+    expect(pos).toEqual(applyMoves(b, p.positions, p.moves))
+    expect(shown.positions).toEqual(pos)
+    expect(shown.round).toMatchObject({
+      phase: "result",
+      outcome: "success",
+      winner_id: aId,
+      final_positions: pos,
+      remaining_ms: null,
+      solution: p.pairs,
+      solution_len: p.pairs.length,
+    })
+    expect(shown.round!.demo).toMatchObject({ participant_id: aId, bid: p.moves.length, undos: 0 })
+    expect(shown.round!.demo!.moves).toHaveLength(p.moves.length)
+    expect(shown.standings[0]).toMatchObject({ id: aId, score: 1, rank: 1, targets: [p.target] })
+    expect(shown.standings[1]).toMatchObject({ name: "I2", score: 0, rank: 2 })
+
+    const m = p.moves[0]
+    expect(await move(a, f.code, m.animal, m.dir)).toEqual({ ok: false, reason: "not_demo" })
+    expect(await undo(a, f.code)).toEqual({ ok: false, reason: "not_demo" })
+    expect(await giveUp(a, f.code)).toEqual({ ok: false, reason: "not_demo" })
+    expect(await bid(c, f.code, 1)).toEqual({ ok: false, reason: "closed" })
+  }, 30000)
+
+  test("포기하면 위치가 시작 위치로, 다음 입찰자가 시연", async () => {
+    const { f, b, p, target } = await playing(2, 210)
+    const [a, c] = f.players
+    await toDemo(f, [
+      [0, 5],
+      [1, 6],
+    ])
+    const m = safeMove(b, p.positions, target)
+    await move(a, f.code, m.animal, m.dir)
+    expect((await board(f)).positions).not.toEqual(p.positions)
+
+    expect(await giveUp(a, f.code)).toEqual({ ok: true })
+    const shown = await board(f)
+    expect(shown.positions).toEqual(p.positions)
+    expect(shown.round!.phase).toBe("demo")
+    expect(shown.round!.demo).toEqual({ participant_id: await idOf(c, f.code), name: "I2", bid: 6, moves: [], undos: 0 })
+    expect(shown.round!.ready_ms).toBeGreaterThan(1500)
+    expect(shown.round!.bids.map((x) => [x.name, x.failed])).toEqual([
+      ["I1", true],
+      ["I2", false],
+    ])
+    expect(await giveUp(a, f.code)).toEqual({ ok: false, reason: "not_demo" })
+    expect(await move(c, f.code, m.animal, m.dir)).toEqual({ ok: false, reason: "not_ready" })
+  }, 30000)
+
+  test("모두 실패하면 none, 다음 위치 = 최적해 끝 위치", async () => {
+    const { f, b, p, target } = await playing(2, 211)
+    const [a, c] = f.players
+    await toDemo(f, [
+      [0, 5],
+      [1, 6],
+    ])
+    const m = safeMove(b, p.positions, target)
+    await move(a, f.code, m.animal, m.dir)
+    expect(await giveUp(a, f.code)).toEqual({ ok: true })
+    expect(await giveUp(c, f.code)).toEqual({ ok: true }) // 준비 중에도 포기할 수 있다
+
+    const end = applyMoves(b, p.positions, p.moves)
+    const shown = await board(f)
+    expect(shown.positions).toEqual(end)
+    expect(shown.round).toMatchObject({ phase: "result", outcome: "none", winner_id: null, final_positions: end, demo: null, solution: p.pairs })
+    expect(shown.round!.bids.map((x) => x.failed)).toEqual([true, true])
+    expect(shown.standings.map((s) => s.score)).toEqual([0, 0])
+  }, 30000)
+
+  test("내보내면 다음 시연자", async () => {
+    const { f, b, p } = await playing(3, 212)
+    const [a, c, d] = f.players
+    const [aId, cId, dId] = await Promise.all([idOf(a, f.code), idOf(c, f.code), idOf(d, f.code)])
+    await bid(a, f.code, 5)
+    await bid(c, f.code, 6)
+    await bid(d, f.code, 7)
+
+    // 입찰 중에 내보내면 입찰 목록에서 빠진다
+    await rpc(f.host, "party_kick", { p_participant_id: cId })
+    let rd = await round(f)
+    expect(rd.phase).toBe("bidding")
+    expect(rd.bids.map((x) => x.name)).toEqual(["I1", "I3"])
+
+    await closeBidding(f, 1)
+    expect((await round(f)).demo!.participant_id).toBe(aId)
+    // 시연자를 내보내면 바로 다음 입찰자(내보낸 사람은 건너뜀)
+    await rpc(f.host, "party_kick", { p_participant_id: aId })
+    rd = await round(f)
+    expect(rd.phase).toBe("demo")
+    expect(rd.demo).toMatchObject({ participant_id: dId, bid: 7, moves: [], undos: 0 })
+    expect(rd.ready_ms).toBeGreaterThan(1500)
+    expect(rd.bids.map((x) => x.name)).toEqual(["I3"])
+    expect((await board(f)).positions).toEqual(p.positions)
+
+    await rpc(f.host, "party_kick", { p_participant_id: dId })
+    const end = applyMoves(b, p.positions, p.moves)
+    rd = await round(f)
+    expect(rd).toMatchObject({ phase: "result", outcome: "none", demo: null, final_positions: end })
+  }, 30000)
+
+  test("참가자도 tick 으로 진행할 수 있다", async () => {
+    // 마감이 지난 뒤 참가자의 tick 으로 넘어가는 것은 위 "마감 뒤 입찰은 closed …" 테스트에서 확인한다(실제 60초 대기).
+    // 여기서는 참가자·전광판·진행자 누구의 tick 이든 마감 전에는 아무 일도 없고, 방 밖 사람은 부를 수 없음을 확인한다.
+    const { f } = await playing(2, 213)
+    const [a, c] = f.players
+    let v = await version(f)
+    await tick(a, f.code, 1) // thinking
+    expect(await version(f)).toBe(v)
+
+    await bid(a, f.code, 5)
+    await bid(c, f.code, 6)
+    v = await version(f)
+    for (const who of [c, f.display, f.host]) await tick(who, f.code, 1) // bidding, 마감 전
+    await tick(c, f.code, 2) // 다른 라운드 번호
+    expect(await version(f)).toBe(v)
+    expect((await round(f)).phase).toBe("bidding")
+
+    await closeBidding(f, 1)
+    v = await version(f)
+    for (const who of [c, a, f.display]) await tick(who, f.code, 1) // demo, 마감 전(준비 중 포함)
+    expect(await version(f)).toBe(v)
+    expect((await round(f)).demo!.name).toBe("I1")
+
+    const stranger = (await newAnonClient()).client
+    await expect(tick(stranger, f.code, 1)).rejects.toThrow("not_participant")
+    await rpc(f.host, "party_kick", { p_participant_id: await idOf(c, f.code) })
+    await expect(tick(c, f.code, 1)).rejects.toThrow("not_participant")
+  }, 30000)
+
+  test("진행자 skip 은 demo 에서 현재 시연자를 실패 처리", async () => {
+    const { f, b, p } = await playing(2, 214)
+    const [a, c] = f.players
+    // 입찰 마감은 진행자 전용이고 bidding 에서만 동작한다
+    await closeBidding(f, 1)
+    expect((await round(f)).phase).toBe("thinking")
+    await bid(a, f.code, 5)
+    await bid(c, f.code, 6)
+    await expect(rpc(a, "ice_close_bidding", { p_code: f.code, p_number: 1 })).rejects.toThrow("not_host")
+    await closeBidding(f, 1)
+    expect((await round(f)).demo!.name).toBe("I1")
+
+    await skip(f, 2) // 다른 라운드 번호는 무시
+    expect((await round(f)).demo!.name).toBe("I1")
+    await skip(f, 1)
+    let rd = await round(f)
+    expect(rd.phase).toBe("demo")
+    expect(rd.demo).toMatchObject({ participant_id: await idOf(c, f.code), bid: 6 })
+    expect(rd.bids.map((x) => x.failed)).toEqual([true, false])
+
+    await skip(f, 1)
+    rd = await round(f)
+    expect(rd).toMatchObject({ phase: "result", outcome: "none", demo: null, final_positions: applyMoves(b, p.positions, p.moves) })
+  }, 30000)
 })
