@@ -119,7 +119,13 @@ export function IceBoardSvg({
   }
 
   return (
-    <svg viewBox={`-1.5 -1.5 ${W + 3} ${W + 3}`} className={cn("block h-auto w-full select-none", className)} role="img" aria-label="얼음판 보드">
+    // 동물을 누를 수 있으면 group(img 의 자식은 보조기술에서 버튼으로 보이지 않는다)
+    <svg
+      viewBox={`-1.5 -1.5 ${W + 3} ${W + 3}`}
+      className={cn("block h-auto w-full select-none", className)}
+      role={onCellAnimal ? "group" : "img"}
+      aria-label="얼음판 보드"
+    >
       <defs>
         <pattern id={`ice-${uid}`} width={2 * U} height={2 * U} patternUnits="userSpaceOnUse">
           <rect width={2 * U} height={2 * U} fill={ICE} />
