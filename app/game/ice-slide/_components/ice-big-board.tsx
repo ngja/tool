@@ -1,28 +1,26 @@
 "use client"
 
 // 얼음판 대소동 큰 화면(전광판·진행자 크게 보기 공용)
-import { useEffect, useState, type ReactNode } from "react"
+import { useState, type ReactNode } from "react"
 import { QRCodeSVG } from "qrcode.react"
 import { Play, Square } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
-import { DEMO_SECS, type Board, type Positions } from "@/lib/game/ice-slide"
-import { replayFrames, resultLine, solutionMoves, targetLabel } from "@/lib/game/ice-slide-online"
+import { DEMO_SECS, type Board } from "@/lib/game/ice-slide"
+import { resultLine, shouldAutoReplay, targetLabel } from "@/lib/game/ice-slide-online"
 import { useRemainingSeconds } from "@/lib/game/party/hooks"
 import type { IceBid, IceBoard, IceRound } from "@/lib/game/party/types"
 import { Animal, TargetIcon } from "./animals"
-import { IceBoardSvg, REPLAY_MS } from "./ice-board"
-
-/** 재생이 끝난 뒤 마지막 프레임을 보여 주는 시간(ms). 그 뒤 지금 위치로 돌아간다 */
-const REPLAY_HOLD_MS = 2000
+import { IceBoardSvg } from "./ice-board"
+import { useSolutionReplay } from "./use-solution-replay"
 
 const formatClock = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`
 
 /**
  * 큰 화면: 보드, 현재 목표, 입찰 목록, 타이머(입찰·준비·시연), 시연 현황, 결과와 최단 해 재생, 순위. 시작 전에는 참여 QR.
  * hideSolution 이면 최단 해 경로 재생(자동 재생과 버튼)을 하지 않는다(결과 문구는 보인다).
- * autoReplay 면 라운드가 결과에 들어설 때 최단 해를 라운드마다 한 번 저절로 재생한다(무인 전광판용).
- * 재생은 마지막 프레임에서 2초 멈춘 뒤 지금 위치로 돌아간다.
+ * autoReplay 면 라운드가 결과에 들어설 때 알려 줄 게 있으면(아무도 못 얻음, 더 짧은 해가 있었음) 최단 해를 라운드마다 한 번 저절로 재생한다.
+ * 재생은 마지막 프레임에서 2초 멈춘 뒤 지금 위치로 돌아간다. 게임이 끝나도 마지막 라운드 결과를 최종 순위 위에 보여 준다.
  * corner 는 오른쪽 위에 얹는 버튼(진행자의 닫기 등)
  */
 export function IceBigBoard({
@@ -78,27 +76,14 @@ function Game({ board, hideSolution, autoReplay }: { board: IceBoard; hideSoluti
   const engine: Board | null = board.walls && board.targets ? { walls: board.walls, targets: board.targets } : null
   const target = round && board.targets ? board.targets[round.target] : null
 
-  // 결과 화면의 최단 해 재생. 누를 때마다 새 프레임 배열이라 처음부터 다시 재생되고, 라운드가 바뀌면 저절로 꺼진다
-  const [replayState, setReplayState] = useState<{ round: number; frames: Positions[] } | null>(null)
-  const replayOn = !!round && round.phase === "result" && replayState?.round === round.number
-  const replay = replayOn ? replayState.frames : null
-  const canReplay = !hideSolution && !!engine && !!round && round.phase === "result" && (round.solution?.length ?? 0) > 0
-  const startReplay = () => {
-    if (!engine || !round) return
-    setReplayState({ round: round.number, frames: replayFrames(engine, round.start_positions, solutionMoves(round.solution)) })
-  }
-  // 재생이 끝나면 마지막 프레임을 잠깐 보여 주고 지금 위치(board.positions)로 돌아간다
-  useEffect(() => {
-    if (!replayState) return
-    const id = setTimeout(() => setReplayState(null), (replayState.frames.length - 1) * REPLAY_MS + REPLAY_HOLD_MS)
-    return () => clearTimeout(id)
-  }, [replayState])
-  // 자동 재생: 결과에 들어선 라운드마다 한 번(렌더 중 파생 상태 갱신)
+  const replay = useSolutionReplay(engine, round, !hideSolution)
+  // 자동 재생: 결과에 들어선 라운드마다 한 번, 알려 줄 게 있을 때만(렌더 중 파생 상태 갱신)
   const [autoPlayed, setAutoPlayed] = useState<number | null>(null)
-  if (autoReplay && canReplay && round && autoPlayed !== round.number) {
+  if (autoReplay && replay.canReplay && round && autoPlayed !== round.number) {
     setAutoPlayed(round.number)
-    startReplay()
+    if (shouldAutoReplay(round)) replay.start()
   }
+  const ended = board.status === "ended"
 
   return (
     <div className="flex flex-1 flex-col gap-4 p-4 lg:min-h-0 lg:flex-row lg:p-5">
@@ -108,7 +93,8 @@ function Game({ board, hideSolution, autoReplay }: { board: IceBoard; hideSoluti
             board={engine}
             positions={board.positions}
             target={target}
-            replay={replay}
+            replay={replay.frames}
+            moves={round?.demo?.moves}
             className="w-full max-w-[min(100%,calc(100dvh-2.5rem))] rounded-lg shadow-[0_0_0_6px_rgba(255,255,255,0.06)]"
           />
         ) : (
@@ -119,7 +105,7 @@ function Game({ board, hideSolution, autoReplay }: { board: IceBoard; hideSoluti
       <aside className="flex flex-col gap-6 lg:min-h-0 lg:w-[26rem] lg:overflow-y-auto 2xl:w-[32rem]">
         <header className="flex items-baseline justify-between gap-3 pr-24">
           <span className="text-3xl font-bold lg:text-4xl">
-            {board.status === "ended" ? "최종 결과" : round ? `라운드 ${round.number} / ${board.target_count}` : "곧 시작해요"}
+            {ended ? "최종 결과" : round ? `라운드 ${round.number} / ${board.target_count}` : "곧 시작해요"}
           </span>
         </header>
 
@@ -137,27 +123,23 @@ function Game({ board, hideSolution, autoReplay }: { board: IceBoard; hideSoluti
           </section>
         )}
 
-        {board.status === "ended" ? (
-          <Winners board={board} />
-        ) : round ? (
+        {ended && <Winners board={board} />}
+        {/* 마지막 라운드는 결과와 게임 끝이 함께 오므로, 끝난 뒤에도 그 결과를 보여 준다 */}
+        {ended && round?.phase === "result" && <h2 className="-mb-4 text-lg font-semibold text-white/70">마지막 라운드</h2>}
+        {round && (!ended || round.phase === "result") ? (
           <RoundStatus
             round={round}
             replay={
-              canReplay ? (
-                <Button
-                  variant="secondary"
-                  size="lg"
-                  className="text-lg"
-                  onClick={startReplay}
-                >
+              replay.canReplay ? (
+                <Button variant="secondary" size="lg" className="text-lg" onClick={replay.start}>
                   <Play />
-                  {replayOn ? "처음부터 다시 재생" : "최단 해 재생"}
+                  {replay.on ? "처음부터 다시 재생" : "최단 해 재생"}
                 </Button>
               ) : null
             }
             stopReplay={
-              replayOn ? (
-                <Button variant="ghost" size="lg" className="text-lg text-white/80 hover:bg-white/10 hover:text-white" onClick={() => setReplayState(null)}>
+              replay.on ? (
+                <Button variant="ghost" size="lg" className="text-lg text-white/80 hover:bg-white/10 hover:text-white" onClick={replay.stop}>
                   <Square />
                   지금 위치 보기
                 </Button>
@@ -165,7 +147,7 @@ function Game({ board, hideSolution, autoReplay }: { board: IceBoard; hideSoluti
             }
           />
         ) : (
-          <p className="text-xl text-white/70">진행자가 첫 라운드를 열면 목표가 나와요</p>
+          !ended && <p className="text-xl text-white/70">진행자가 첫 라운드를 열면 목표가 나와요</p>
         )}
 
         <Standings board={board} />

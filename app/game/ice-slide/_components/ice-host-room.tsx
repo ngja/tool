@@ -27,14 +27,13 @@ import { CloseRoomButton, ListedSwitch } from "../../_party/room-admin"
 import { Animal, TargetIcon } from "./animals"
 import { IceBigBoard } from "./ice-big-board"
 import { IceBoardSvg } from "./ice-board"
+import { useDeadlineTick } from "./use-deadline-tick"
 import { solveInWorker } from "./use-solver"
 
 const formatClock = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`
 const stopOn = (e: unknown) => stopWhenGone(e) || partyErrorCode(e) === "invalid_game"
 const DIR_ARROWS = ["↑", "→", "↓", "←"] as const
 const MODE_LABELS: Record<PositionMode, string> = { carry: "이어가기", random: "매 라운드 무작위" }
-/** 마감 tick 을 보냈는데도 같은 마감이 그대로면(서버가 이르다고 무시 등) 이만큼 지나 다음 폴링에 다시 보낸다 */
-const TICK_RETRY_MS = 3000
 
 function Message({ text }: { text: string }) {
   return (
@@ -79,9 +78,9 @@ function IceHostRoom({ code }: { code: string }) {
     }
   }, [api, code, secret, router])
 
-  // 게임 중 2초, 그 밖 3초. 중간에 들어온 참가자도 목록에 계속 반영된다
+  // 입찰·시연 중 0.7초(크게 보기에서 입찰과 시연 이동을 바로 보여 주려고), 그 밖의 게임 중 2초, 그 밖 3초. 중간에 들어온 참가자도 목록에 계속 반영된다
   const fetcher = useCallback(() => api.getIceHostView(code), [api, code])
-  const { data: view, error, refresh } = usePolling<IceHostView>(fetcher, (last) => (last?.board.status === "playing" ? 2000 : 3000), claimed, stopOn)
+  const { data: view, error, refresh } = usePolling<IceHostView>(fetcher, hostPollMs, claimed, stopOn)
 
   const isHost = !!view && partyErrorCode(error) !== "not_host"
   useEffect(() => {
@@ -163,22 +162,8 @@ function IceHostRoom({ code }: { code: string }) {
   const seconds = useRemainingSeconds(counting ? round.remaining_ms : null)
   const ready = useRemainingSeconds(playing && round?.phase === "demo" ? round.ready_ms : null)
 
-  // 마감 처리: 입찰·시연 마감마다(시연자가 바뀌면 새 마감) 한 번 tick. 실패하거나 서버가 무시해 그대로면 다음 폴링에 다시
-  const deadlineKey = counting ? `${round.number}:${round.phase}:${round.demo?.participant_id ?? ""}` : null
-  const tickRef = useRef<{ key: string; at: number } | null>(null)
-  useEffect(() => {
-    if (!deadlineKey || seconds !== 0 || !round) return
-    const last = tickRef.current
-    const now = Date.now()
-    if (last && last.key === deadlineKey && now - last.at < TICK_RETRY_MS) return
-    tickRef.current = { key: deadlineKey, at: now }
-    api.tickIce(code, round.number).then(
-      () => refresh(),
-      () => {
-        if (tickRef.current?.key === deadlineKey) tickRef.current = null
-      },
-    )
-  }, [api, code, deadlineKey, seconds, round, refresh])
+  // 마감 처리: 입찰·시연 마감마다 tick(전광판·참가자 화면도 같이 보낸다)
+  useDeadlineTick(api, code, playing ? round : null, refresh)
 
   // 게임 중에는 화면이 꺼지지 않게 하고, 탭으로 돌아오면 바로 새로 불러 밀린 마감을 처리한다
   useWakeLock(playing)
@@ -308,7 +293,7 @@ function IceHostRoom({ code }: { code: string }) {
                 {target && <CardDescription>목표: {targetLabel(target)}</CardDescription>}
               </CardHeader>
               <CardContent className="grid gap-4 md:grid-cols-[minmax(0,1fr)_minmax(0,15rem)]">
-                <IceBoardSvg board={engine} positions={board.positions} target={target} className="mx-auto max-w-[32rem] rounded-md" />
+                <IceBoardSvg board={engine} positions={board.positions} target={target} moves={round?.demo?.moves} className="mx-auto max-w-[32rem] rounded-md" />
                 {round && <RoundDetail round={round} />}
               </CardContent>
             </Card>
@@ -453,6 +438,7 @@ function IceHostRoom({ code }: { code: string }) {
           code={code}
           joinUrl={joinUrl}
           hideSolution={round?.phase !== "result"}
+          autoReplay
           corner={
             <Button variant="secondary" size="sm" onClick={() => setFocus(false)}>
               <X />
@@ -490,6 +476,13 @@ function IceHostRoom({ code }: { code: string }) {
       </Dialog>
     </div>
   )
+}
+
+/** 진행자 화면 폴링 간격: 입찰·시연 중 0.7초, 그 밖의 게임 중 2초, 그 밖 3초 */
+function hostPollMs(last: IceHostView | null): number {
+  if (last?.board.status !== "playing") return 3000
+  const phase = last.board.round?.phase
+  return phase === "bidding" || phase === "demo" ? 700 : 2000
 }
 
 /** 상단 진행 상황 한 줄 */

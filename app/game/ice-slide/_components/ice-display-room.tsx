@@ -1,6 +1,6 @@
 "use client"
 
-// 얼음판 대소동 전광판 화면 래퍼: ?key= 로 전광판 등록, 보드 폴링, 화면 꺼짐 방지, 오류 문구
+// 얼음판 대소동 전광판 화면 래퍼: ?key= 로 전광판 등록, 보드 폴링, 마감 tick, 화면 꺼짐 방지, 오류 문구
 import { Suspense, useCallback, useEffect, useMemo, useState } from "react"
 import Link from "next/link"
 import { useRouter, useSearchParams } from "next/navigation"
@@ -11,6 +11,7 @@ import { describePartyError, partyApi, partyErrorCode } from "@/lib/game/party/a
 import { isFatalPartyError, stopWhenGone } from "@/lib/game/party/logic"
 import type { IceBoardView } from "@/lib/game/party/types"
 import { IceBigBoard } from "./ice-big-board"
+import { useDeadlineTick } from "./use-deadline-tick"
 
 const stopOn = (e: unknown) => stopWhenGone(e) || partyErrorCode(e) === "invalid_game"
 
@@ -53,8 +54,10 @@ function IceDisplayRoom({ code }: { code: string }) {
 
   // 진행 중 0.7초(시연 이동을 바로 보여 주려고), 그 밖 3초. 바뀐 게 없으면 서버가 버전만 돌려준다
   const fetcher = useCallback((known?: number) => api.getIceBoard(code, known), [api, code])
-  const { data: view, error } = usePolling<IceBoardView>(fetcher, (last) => (last?.board.status === "playing" ? 700 : 3000), registered, stopOn)
+  const { data: view, error, refresh } = usePolling<IceBoardView>(fetcher, (last) => (last?.board.status === "playing" ? 700 : 3000), registered, stopOn)
   useWakeLock(!!view && !stopOn(error))
+  // 진행자 탭이 백그라운드여도 입찰·시연 마감이 지나가게 전광판도 tick 한다
+  useDeadlineTick(api, code, view?.board.status === "playing" ? view.board.round : null, refresh)
 
   const errorCode = partyErrorCode(error)
   if (registerError) return <Message text={registerError} />

@@ -4,7 +4,8 @@
 import { useEffect, useId, useState, type KeyboardEvent } from "react"
 import { cn } from "@/lib/utils"
 import { CENTER, SIZE, WALL, type Board, type Positions, type Target } from "@/lib/game/ice-slide"
-import { ANIMAL_NAMES } from "@/lib/game/ice-slide-online"
+import { ANIMAL_NAMES, isSingleSlide, samePositions, stepFrames } from "@/lib/game/ice-slide-online"
+import type { IceDemoMove } from "@/lib/game/party/types"
 import { AnimalShape, ICE_COLORS, ICE_INK, TargetShape } from "./animals"
 
 /** 한 칸 = 10 단위 */
@@ -12,6 +13,8 @@ const U = 10
 const W = SIZE * U
 /** 재생 프레임 간격(ms) */
 export const REPLAY_MS = 700
+/** 폴링 한 번에 이동이 여럿 들어왔을 때 한 이동씩 보여 주는 간격(ms). 미끄러짐(0.3초)과 같다 */
+const STEP_MS = 300
 
 const ICE = "#eaf5fc"
 const ICE_ALT = "#e0eff9"
@@ -72,6 +75,8 @@ function movedBetween(prev: Positions, next: Positions): { animal: number; from:
 
 /**
  * 얼음판 보드. 위치가 바뀌면 동물이 0.3초 동안 미끄러진다.
+ * 한 번에 이동이 여럿 반영되면 moves(지금 시연의 이동 기록)로 한 이동씩 차례로 미끄러뜨리고,
+ * 기록으로 설명되지 않는 큰 변화(실패로 원위치, 재생 시작·끝 등)는 벽을 뚫고 미끄러지지 않게 바로 옮긴다.
  * replay 가 있으면 첫 프레임부터 0.7초 간격으로 차례로 보여 주고 마지막 프레임에서 멈춘다(그동안 positions 는 무시).
  * onCellAnimal 이 있으면 동물을 누를 수 있다
  */
@@ -82,6 +87,7 @@ export function IceBoardSvg({
   selected,
   onCellAnimal,
   replay,
+  moves,
   className,
 }: {
   board: Board
@@ -90,6 +96,7 @@ export function IceBoardSvg({
   selected?: number | null
   onCellAnimal?: (animal: number) => void
   replay?: Positions[] | null
+  moves?: IceDemoMove[] | null
   className?: string
 }) {
   const uid = useId().replace(/:/g, "")
@@ -108,8 +115,29 @@ export function IceBoardSvg({
   }, [replay, frame])
 
   const replaying = !!replay && replay.length > 0
-  const shown = replaying ? replay[Math.min(frame, replay.length - 1)] : positions
-  const trail = replaying && frame > 0 ? movedBetween(replay[frame - 1], replay[frame]) : null
+  // 새 재생이 막 온 렌더에서는 frame 이 아직 앞 재생의 값이다
+  const frameNow = source === replay ? frame : 0
+  const wanted = replaying ? replay[Math.min(frameNow, replay.length - 1)] : positions
+
+  // 화면에 그릴 위치: wanted 가 바뀌면 지금 보이는 위치에서 한 이동씩 거쳐 가거나(steps), 한 번에 미끄러지거나, 바로 옮긴다(jump)
+  const [motion, setMotion] = useState<{ target: Positions; steps: Positions[] | null; step: number; jump: boolean }>({
+    target: wanted,
+    steps: null,
+    step: 0,
+    jump: false,
+  })
+  if (!samePositions(motion.target, wanted)) {
+    const current = motion.steps ? motion.steps[motion.step] : motion.target
+    const steps = replaying ? null : stepFrames(current, wanted, moves ?? [])
+    setMotion({ target: wanted, steps, step: 0, jump: !steps && !isSingleSlide(current, wanted) })
+  }
+  useEffect(() => {
+    if (!motion.steps || motion.step >= motion.steps.length - 1) return
+    const id = setTimeout(() => setMotion((m) => (m.steps === motion.steps ? { ...m, step: m.step + 1 } : m)), STEP_MS)
+    return () => clearTimeout(id)
+  }, [motion.steps, motion.step])
+  const shown = motion.steps ? motion.steps[motion.step] : motion.target
+  const trail = replaying && frameNow > 0 ? movedBetween(replay[frameNow - 1], replay[frameNow]) : null
 
   const onKey = (animal: number) => (e: KeyboardEvent) => {
     if (e.key === "Enter" || e.key === " ") {
@@ -197,14 +225,14 @@ export function IceBoardSvg({
         />
       )}
 
-      {/* 동물: 위치가 바뀌면 transform 이 0.3초 동안 미끄러진다 */}
+      {/* 동물: 위치가 바뀌면 transform 이 0.3초 동안 미끄러진다(jump 면 바로) */}
       {shown.map((cell, a) => {
         const clickable = !!onCellAnimal
         const isSelected = selected === a
         return (
           <g
             key={a}
-            className="transition-transform duration-300 ease-out motion-reduce:transition-none"
+            className={cn(!motion.jump && "transition-transform duration-300 ease-out motion-reduce:transition-none")}
             style={{ transform: `translate(${cx(cell)}px, ${cy(cell)}px)` }}
           >
             <g

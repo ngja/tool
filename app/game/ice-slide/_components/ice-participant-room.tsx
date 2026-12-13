@@ -1,6 +1,6 @@
 "use client"
 
-// 얼음판 대소동 참가자 화면(휴대폰): 이름 입력, 대기, 입찰, 시연(동물 고르기·이동·되돌리기·포기), 결과와 최단 해 재생, 순위
+// 얼음판 대소동 참가자 화면(휴대폰): 이름 입력, 대기, 입찰, 시연(동물 고르기·이동·되돌리기·포기), 결과와 최단 해 재생, 순위, 마감 tick
 import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type PointerEvent, type SetStateAction } from "react"
 import Link from "next/link"
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Flag, Gamepad2, Play, Square, Trophy, Undo2 } from "lucide-react"
@@ -12,13 +12,15 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { cn } from "@/lib/utils"
 import { useRoomEvents, useWakeLock } from "@/lib/buzzer/hooks"
 import { BID_MAX, BID_MIN, DEMO_SECS, type Board, type Dir, type Positions } from "@/lib/game/ice-slide"
-import { ANIMAL_NAMES, ICE_BASE_PATH, replayFrames, resultLine, solutionMoves, targetLabel } from "@/lib/game/ice-slide-online"
+import { ANIMAL_NAMES, createResponseGate, ICE_BASE_PATH, resultLine, targetLabel } from "@/lib/game/ice-slide-online"
 import { describePartyError, isGoneError, partyApi, partyErrorCode } from "@/lib/game/party/api"
 import { useRemainingSeconds } from "@/lib/game/party/hooks"
 import type { IceBid, IceBidResult, IceBoard, IceDemo, IceMoveResult, IceMyView, IceRound, IceUndoResult, PartyEvent } from "@/lib/game/party/types"
 import { NameDialog, PARTY_NAME_KEY } from "../../_party/name-dialog"
 import { Animal, TargetIcon } from "./animals"
-import { IceBoardSvg, REPLAY_MS } from "./ice-board"
+import { IceBoardSvg } from "./ice-board"
+import { useDeadlineTick } from "./use-deadline-tick"
+import { useSolutionReplay, type SolutionReplay } from "./use-solution-replay"
 
 type Api = ReturnType<typeof partyApi>
 type SetView = Dispatch<SetStateAction<IceMyView | null>>
@@ -43,10 +45,6 @@ const UNDO_FAIL: Record<Extract<IceUndoResult, { ok: false }>["reason"], string>
 }
 /** 바로 새로 불러야 하는 알림(보드 위치·단계가 바뀜). 나머지는 0~400ms 무작위 지연으로 몰림을 피한다 */
 const IMMEDIATE_EVENTS = new Set<string>(["resync", "ice_move", "ice_undo", "ice_demo", "ice_result", "ice_round"])
-/** 마감 tick 을 보냈는데도 같은 마감이 그대로면 이만큼 지나 다시 보낸다 */
-const TICK_RETRY_MS = 3000
-/** 최단 해 재생이 끝난 뒤 마지막 프레임을 보여 주는 시간(ms). 그 뒤 지금 위치로 돌아간다 */
-const REPLAY_HOLD_MS = 2000
 /** 이 거리(px) 이상 끌면 스와이프로 본다 */
 const SWIPE_MIN_PX = 30
 const BID_NUMBERS = Array.from({ length: BID_MAX - BID_MIN + 1 }, (_, i) => BID_MIN + i)
@@ -75,23 +73,37 @@ export function IceParticipantPage({ code: rawCode }: { code: string }) {
     else setNotice(describePartyError(e))
   }, [])
 
+  // 응답이 순서를 바꿔 도착하면(알림 새로고침끼리, 시연 응답의 즉시 반영과) 늦게 시작한 쪽만 반영해 동물이 뒤로 튀지 않게 한다
+  const [gate] = useState(createResponseGate)
   const refresh = useCallback(async () => {
+    const seq = gate.begin()
     try {
-      setView(await api.getIceMyView(code))
+      const v = await api.getIceMyView(code)
+      if (!gate.accept(seq)) return
+      setView(v)
       setNotice("")
     } catch (e) {
       handleLoadError(e)
     }
-  }, [api, code, handleLoadError])
+  }, [api, code, gate, handleLoadError])
+  /** 시연 응답을 응답 기다리지 않고 반영. 그 전에 시작한 새로고침 응답은 버린다 */
+  const setLocalView: SetView = useCallback(
+    (update) => {
+      gate.mark()
+      setView(update)
+    },
+    [gate],
+  )
 
   useEffect(() => {
     let cancelled = false
     let timer: ReturnType<typeof setTimeout> | undefined
     const load = () => {
+      const seq = gate.begin()
       api
         .getIceMyView(code)
         .then((v) => {
-          if (cancelled) return
+          if (cancelled || !gate.accept(seq)) return
           setView(v)
           setNotice("")
         })
@@ -106,7 +118,7 @@ export function IceParticipantPage({ code: rawCode }: { code: string }) {
       cancelled = true
       clearTimeout(timer)
     }
-  }, [api, code, handleLoadError])
+  }, [api, code, gate, handleLoadError])
 
   const joined = !!view?.joined && !fatal
   useWakeLock(joined)
@@ -120,12 +132,12 @@ export function IceParticipantPage({ code: rawCode }: { code: string }) {
   )
   const { connected } = useRoomEvents<PartyEvent>("participant", code, onEvent, joined, null, "party")
 
-  // 진행 중에는 2초마다(시연 중에는 1초마다), 그 밖에는 실시간이 끊겼을 때만 5초마다
+  // 실시간이 연결돼 있으면 진행 중에만 3초마다(놓친 알림 대비). 끊겼으면 시연 중 1초, 진행 중 2초, 그 밖 5초마다
   const playing = view?.board?.status === "playing"
   const demo = playing && view?.board?.round?.phase === "demo"
   useEffect(() => {
     if (!joined || (connected && !playing)) return
-    const id = setInterval(() => void refresh(), demo ? 1000 : playing ? 2000 : 5000)
+    const id = setInterval(() => void refresh(), connected ? 3000 : demo ? 1000 : playing ? 2000 : 5000)
     return () => clearInterval(id)
   }, [joined, connected, playing, demo, refresh])
 
@@ -214,7 +226,7 @@ export function IceParticipantPage({ code: rawCode }: { code: string }) {
       )}
 
       {board && board.status === "lobby" && <Waiting board={board} />}
-      {board && board.status === "playing" && meId && <Playing code={code} api={api} board={board} meId={meId} setView={setView} onChanged={refresh} />}
+      {board && board.status === "playing" && meId && <Playing code={code} api={api} board={board} meId={meId} setView={setLocalView} onChanged={refresh} />}
       {board && board.status === "ended" && <Finished board={board} meId={meId} />}
     </div>
   )
@@ -340,23 +352,18 @@ function Playing({
   const preparing = ready !== null && ready > 0
   const demoOver = seconds === 0
 
-  // 마감 처리: 입찰 마감은 모두가, 시연 마감은 시연자 본인이 tick(서버가 이른 호출·중복은 무시). 그대로면 잠시 뒤 다시
-  const deadlineKey =
-    round && (round.phase === "bidding" || (round.phase === "demo" && myDemo)) ? `${round.number}:${round.phase}:${round.demo?.participant_id ?? ""}` : null
-  const tickRef = useRef<{ key: string; at: number } | null>(null)
-  useEffect(() => {
-    if (!deadlineKey || seconds !== 0 || !round) return
-    const last = tickRef.current
-    const now = Date.now()
-    if (last && last.key === deadlineKey && now - last.at < TICK_RETRY_MS) return
-    tickRef.current = { key: deadlineKey, at: now }
-    api.tickIce(code, round.number).then(
-      () => void onChanged(),
-      () => {
-        if (tickRef.current?.key === deadlineKey) tickRef.current = null
-      },
-    )
-  }, [api, code, deadlineKey, seconds, round, onChanged])
+  // 마감 처리: 입찰·시연 마감 모두 모든 참가자가 tick(서버가 이른 호출·중복은 무시)
+  const onTicked = useCallback(() => void onChanged(), [onChanged])
+  useDeadlineTick(api, code, round, onTicked)
+
+  // 순위 탭을 보고 있어도 내 시연 차례가 오면 게임 탭으로 돌린다(렌더 중 파생 상태 갱신)
+  const [tab, setTab] = useState("game")
+  const myDemoKey = myDemo && round ? `${round.number}:${meId}` : null
+  const [seenDemoKey, setSeenDemoKey] = useState<string | null>(null)
+  if (myDemoKey !== seenDemoKey) {
+    setSeenDemoKey(myDemoKey)
+    if (myDemoKey) setTab("game")
+  }
 
   // 고른 동물: 라운드마다 처음에는 목표 동물(무지개면 없음)
   const [picked, setPicked] = useState<{ round: number; animal: number | null } | null>(null)
@@ -390,19 +397,8 @@ function Playing({
     tryMove(Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 1 : 3) : dy > 0 ? 2 : 0)
   }
 
-  // 결과 화면의 최단 해 재생. 라운드가 바뀌면 저절로 꺼지고, 끝나면 잠깐 멈춘 뒤 지금 위치로 돌아간다
-  const [replayState, setReplayState] = useState<{ round: number; frames: Positions[] } | null>(null)
-  const replayOn = !!round && round.phase === "result" && replayState?.round === round.number
-  const canReplay = !!engine && !!round && round.phase === "result" && (round.solution?.length ?? 0) > 0
-  const startReplay = () => {
-    if (!engine || !round) return
-    setReplayState({ round: round.number, frames: replayFrames(engine, round.start_positions, solutionMoves(round.solution)) })
-  }
-  useEffect(() => {
-    if (!replayState) return
-    const id = setTimeout(() => setReplayState(null), (replayState.frames.length - 1) * REPLAY_MS + REPLAY_HOLD_MS)
-    return () => clearTimeout(id)
-  }, [replayState])
+  // 결과 화면의 최단 해 재생
+  const replay = useSolutionReplay(engine, round)
 
   return (
     <>
@@ -421,7 +417,8 @@ function Playing({
             target={target}
             selected={canMove ? animal : null}
             onCellAnimal={canMove ? pickAnimal : undefined}
-            replay={replayOn ? replayState.frames : null}
+            replay={replay.frames}
+            moves={round?.demo?.moves}
             className="sm:rounded-lg"
           />
         ) : (
@@ -429,7 +426,7 @@ function Playing({
         )}
       </div>
 
-      <Tabs defaultValue="game">
+      <Tabs value={tab} onValueChange={setTab}>
         <TabsList className="grid w-full grid-cols-2">
           <TabsTrigger value="game">게임</TabsTrigger>
           <TabsTrigger value="standings">순위</TabsTrigger>
@@ -472,28 +469,7 @@ function Playing({
                 />
               )}
               {round.phase === "demo" && demo && !myDemo && <Watching round={round} demo={demo} meId={meId} preparing={preparing} ready={ready} seconds={seconds} />}
-              {round.phase === "result" && (
-                <RoundResult
-                  round={round}
-                  meId={meId}
-                  replay={
-                    canReplay ? (
-                      <Button variant="secondary" onClick={startReplay}>
-                        <Play />
-                        {replayOn ? "처음부터 다시 재생" : "최단 해 재생"}
-                      </Button>
-                    ) : null
-                  }
-                  stopReplay={
-                    replayOn ? (
-                      <Button variant="ghost" onClick={() => setReplayState(null)}>
-                        <Square />
-                        지금 위치 보기
-                      </Button>
-                    ) : null
-                  }
-                />
-              )}
+              {round.phase === "result" && <RoundResult round={round} meId={meId} replay={replay} />}
             </>
           ) : (
             <Card>
@@ -533,23 +509,30 @@ function BidPanel({
   const [selected, setSelected] = useState<number | null>(null)
   const [pending, setPending] = useState(false)
   const [message, setMessage] = useState<{ text: string; tone: "good" | "bad" } | null>(null)
+  // 두 번 눌러도 요청은 하나. 받아들여진 입찰은 새로 불러오기 전에도 내 입찰로 보아 같은 수를 다시 보내지 않는다(성공 문구가 오류로 바뀌지 않게)
+  const busyRef = useRef(false)
+  const [accepted, setAccepted] = useState<number | null>(null)
 
   const myIndex = round.bids.findIndex((b) => b.participant_id === meId)
-  const myBid = myIndex >= 0 ? round.bids[myIndex].value : null
+  const serverBid = myIndex >= 0 ? round.bids[myIndex].value : null
+  const myBid = serverBid === null ? accepted : accepted === null ? serverBid : Math.min(serverBid, accepted)
   const pick = selected !== null && (myBid === null || selected < myBid) ? selected : null
   const closed = round.phase === "bidding" && seconds === 0
   const lowest = round.bids[0] ?? null
 
   const bid = async () => {
-    if (pick === null || pending) return
+    if (pick === null || busyRef.current) return
+    busyRef.current = true
     setPending(true)
     setMessage(null)
     try {
       const res = await api.bidIce(code, pick)
+      if (res.ok) setAccepted(pick)
       setMessage(res.ok ? { text: `${pick}번 불렀어요`, tone: "good" } : { text: BID_FAIL[res.reason], tone: "bad" })
     } catch (e) {
       setMessage({ text: describePartyError(e), tone: "bad" })
     } finally {
+      busyRef.current = false
       setPending(false)
       void onChanged()
     }
@@ -823,12 +806,14 @@ function BidOrder({ bids, demoId, meId }: { bids: IceBid[]; demoId: string | nul
   )
 }
 
-function RoundResult({ round, meId, replay, stopReplay }: { round: IceRound; meId: string; replay: React.ReactNode; stopReplay: React.ReactNode }) {
+/** 라운드 결과: 성공한 사람과 횟수, 결과 문구, 최단 해 재생 버튼, 입찰 순서. ended 면 게임이 끝난 뒤의 마지막 라운드 */
+function RoundResult({ round, meId, replay, ended = false }: { round: IceRound; meId: string; replay: SolutionReplay; ended?: boolean }) {
   const line = resultLine(round)
   const winner = round.outcome === "success" && round.demo ? round.demo : null
   return (
     <Card>
       <CardContent className="space-y-3 pt-4">
+        {ended && <p className="text-xs text-muted-foreground">마지막 라운드 {round.number}</p>}
         <p className="text-xl font-bold">
           {winner
             ? winner.participant_id === meId
@@ -837,14 +822,24 @@ function RoundResult({ round, meId, replay, stopReplay }: { round: IceRound; meI
             : "아무도 목표를 얻지 못했어요"}
         </p>
         {line && <p className="text-lg text-sky-600 dark:text-sky-400">{line}</p>}
-        {(replay || stopReplay) && (
+        {(replay.canReplay || replay.on) && (
           <div className="flex flex-wrap gap-2">
-            {replay}
-            {stopReplay}
+            {replay.canReplay && (
+              <Button variant="secondary" onClick={replay.start}>
+                <Play />
+                {replay.on ? "처음부터 다시 재생" : "최단 해 재생"}
+              </Button>
+            )}
+            {replay.on && (
+              <Button variant="ghost" onClick={replay.stop}>
+                <Square />
+                지금 위치 보기
+              </Button>
+            )}
           </div>
         )}
         <BidOrder bids={round.bids} demoId={null} meId={meId} />
-        <p className="text-sm text-muted-foreground">진행자가 다음 라운드를 열 때까지 기다려 주세요</p>
+        {!ended && <p className="text-sm text-muted-foreground">진행자가 다음 라운드를 열 때까지 기다려 주세요</p>}
       </CardContent>
     </Card>
   )
@@ -872,10 +867,31 @@ function StandingsList({ board, meId }: { board: IceBoard; meId: string | null }
   )
 }
 
+/** 게임 끝: 마지막 라운드 결과(보드와 최단 해 재생), 내가 얻은 목표, 최종 순위 */
 function Finished({ board, meId }: { board: IceBoard; meId: string | null }) {
   const mine = board.standings.find((s) => s.id === meId) ?? null
+  const round = board.round
+  const engine: Board | null = useMemo(() => (board.walls && board.targets ? { walls: board.walls, targets: board.targets } : null), [board.walls, board.targets])
+  const replay = useSolutionReplay(engine, round)
+  // _ice_finish 가 마지막 라운드 결과와 게임 끝을 한 번에 정하므로, 그 결과를 여기서 보여 준다
+  const lastResult = round?.phase === "result" ? round : null
   return (
     <>
+      {lastResult && engine && board.positions && (
+        <>
+          <div className="-mx-3 sm:mx-0">
+            <IceBoardSvg
+              board={engine}
+              positions={board.positions}
+              target={board.targets?.[lastResult.target] ?? null}
+              replay={replay.frames}
+              moves={lastResult.demo?.moves}
+              className="sm:rounded-lg"
+            />
+          </div>
+          <RoundResult round={lastResult} meId={meId ?? ""} replay={replay} ended />
+        </>
+      )}
       <Card>
         <CardContent className="space-y-2 pt-6 text-center">
           <p className="text-sm text-muted-foreground">게임 끝 · 내가 얻은 목표</p>
