@@ -4,14 +4,18 @@ import { describe, expect, test } from "vitest"
 import { mulberry32 } from "@/lib/game/cube-count"
 import {
   CENTER,
+  CENTER_RING,
+  TILE_MAX,
   applyMoves,
   generateBoard,
   isSolved,
   planRound,
   slide,
+  slidePath,
   type Board as Engine,
   type Dir,
   type Positions,
+  type Tiles,
 } from "@/lib/game/ice-slide"
 import { solve } from "@/lib/game/ice-slide-solver"
 import { newAnonClient, rpc } from "../buzzer/helpers"
@@ -38,6 +42,9 @@ type Round = {
   solution: Pair[] | null
   solution_len: number | null
   solution_exceeded: boolean
+  tiles: Tiles
+  bonus: boolean
+  bonus_awarded: boolean | null
 }
 type Board = {
   status: string
@@ -48,7 +55,7 @@ type Board = {
   positions: number[] | null
   used: number[]
   round: Round | null
-  standings: { id: string; name: string; score: number; rank: number; targets: number[] }[]
+  standings: { id: string; name: string; score: number; rank: number; targets: number[]; bonuses: number }[]
   participant_count: number
 }
 type BoardView = { changed: boolean; version: number; board: Board }
@@ -76,8 +83,29 @@ async function room(n: number, withDisplay = true): Promise<Fx> {
 const configure = (f: Fx, targetCount: number, mode: string) =>
   rpc(f.host, "ice_configure", { p_code: f.code, p_target_count: targetCount, p_mode: mode })
 const start = (f: Fx, b: Engine) => rpc(f.host, "ice_start", { p_code: f.code, p_walls: b.walls, p_targets: b.targets })
+const EMPTY: Tiles = { snow: [], slopes: [], tunnels: [] }
+/** 타일·보너스까지 넘겨 라운드를 연다 */
+const openTiled = (
+  f: Fx,
+  number: number,
+  target: number,
+  positions: Positions,
+  solution: Pair[] | null,
+  tiles: unknown,
+  bonus: boolean,
+) =>
+  rpc(f.host, "ice_open_round", {
+    p_code: f.code,
+    p_number: number,
+    p_target: target,
+    p_positions: positions,
+    p_solution: solution,
+    p_tiles: tiles,
+    p_bonus: bonus,
+  })
+/** 타일 없는 라운드 */
 const openRound = (f: Fx, number: number, target: number, positions: Positions, solution: Pair[] | null) =>
-  rpc(f.host, "ice_open_round", { p_code: f.code, p_number: number, p_target: target, p_positions: positions, p_solution: solution })
+  openTiled(f, number, target, positions, solution, EMPTY, false)
 const skip = (f: Fx, number: number) => rpc(f.host, "ice_skip", { p_code: f.code, p_number: number })
 const board = async (f: Fx) => (await rpc<BoardView>(f.display, "ice_get_board_view", { p_code: f.code })).board
 const hostView = (f: Fx) => rpc<HostView>(f.host, "ice_get_host_view", { p_code: f.code })
@@ -180,6 +208,9 @@ describe("얼음판 대소동: 시작·라운드", () => {
       solution: null,
       solution_len: null,
       solution_exceeded: false,
+      tiles: EMPTY,
+      bonus: false,
+      bonus_awarded: null,
     })
     const mine = await my(f.players[0], f.code)
     expect(mine.board!.round).toMatchObject({ solution: null, solution_len: null, solution_exceeded: false })
@@ -220,7 +251,15 @@ describe("얼음판 대소동: 시작·라운드", () => {
     await start(f, b)
     const p = plan(b, null, [], mulberry32(5))
     const open = (target: number, positions: Positions, solution: unknown) =>
-      rpc(f.host, "ice_open_round", { p_code: f.code, p_number: 1, p_target: target, p_positions: positions, p_solution: solution })
+      rpc(f.host, "ice_open_round", {
+        p_code: f.code,
+        p_number: 1,
+        p_target: target,
+        p_positions: positions,
+        p_solution: solution,
+        p_tiles: EMPTY,
+        p_bonus: false,
+      })
 
     // 최단 해의 앞부분은 목표에 닿지 않는다
     await expect(open(p.target, p.positions, p.pairs.slice(0, -1))).rejects.toThrow("invalid_puzzle")
@@ -589,11 +628,13 @@ describe("입찰과 시연", () => {
       remaining_ms: null,
       solution: p.pairs,
       solution_len: p.pairs.length,
+      bonus: false,
+      bonus_awarded: false,
     })
     expect(shown.round!.demo).toMatchObject({ participant_id: aId, bid: p.moves.length, undos: 0 })
     expect(shown.round!.demo!.moves).toHaveLength(p.moves.length)
-    expect(shown.standings[0]).toMatchObject({ id: aId, score: 1, rank: 1, targets: [p.target] })
-    expect(shown.standings[1]).toMatchObject({ name: "I2", score: 0, rank: 2 })
+    expect(shown.standings[0]).toMatchObject({ id: aId, score: 1, rank: 1, targets: [p.target], bonuses: 0 })
+    expect(shown.standings[1]).toMatchObject({ name: "I2", score: 0, rank: 2, bonuses: 0 })
 
     const m = p.moves[0]
     expect(await move(a, f.code, m.animal, m.dir)).toEqual({ ok: false, reason: "not_demo" })
@@ -730,5 +771,377 @@ describe("입찰과 시연", () => {
     await skip(f, 1)
     rd = await round(f)
     expect(rd).toMatchObject({ phase: "result", outcome: "none", demo: null, final_positions: applyMoves(b, p.positions, p.moves) })
+  }, 30000)
+})
+
+// ── 특수 타일과 보너스 ──────────────────────────────────────
+
+type Planned = ReturnType<typeof plan> & { tb: Engine; tiles: Tiles }
+
+/** 타일(기본 TILE_MAX)을 놓고 풀리는 라운드를 뽑는다. tb = 타일을 반영한 보드 */
+function planTiled(b: Engine, positions: Positions | null, used: number[], rng: () => number, counts = TILE_MAX): Planned {
+  for (let i = 0; i < 20; i++) {
+    const p = planRound(b, { positions, mode: "carry", used, counts }, rng)
+    const tb: Engine = { ...b, tiles: p.tiles }
+    const res = solve(tb, p.positions, b.targets[p.target], { maxStates: 500_000 })
+    if (res.moves) return { ...p, tb, moves: res.moves, pairs: res.moves.map((m) => [m.animal, m.dir] as Pair) }
+    positions = null
+  }
+  throw new Error("풀리는 타일 라운드를 못 찾음")
+}
+
+/** 시드를 올려 가며 조건에 맞는 보드·타일 라운드를 찾는다 */
+function findTiled(from: number, ok: (b: Engine, p: Planned) => boolean) {
+  for (let seed = from; seed < from + 60; seed++) {
+    const b = generateBoard(mulberry32(seed))
+    const p = planTiled(b, null, [], mulberry32(seed * 5))
+    if (ok(b, p)) return { b, p }
+  }
+  throw new Error("조건에 맞는 타일 라운드를 못 찾음")
+}
+
+/** 참가자 n 명, 찾은 타일 라운드로 시작해 1라운드를 연다 */
+async function playingTiled(n: number, from: number, opts: { bonus?: boolean; solution?: "null"; ok?: (b: Engine, p: Planned) => boolean } = {}) {
+  const { b, p } = findTiled(from, opts.ok ?? (() => true))
+  const f = await room(n)
+  await start(f, b)
+  await openTiled(f, 1, p.target, p.positions, opts.solution === "null" ? null : p.pairs, p.tiles, opts.bonus ?? false)
+  return { f, b, p, tb: p.tb, target: b.targets[p.target] }
+}
+
+const sameCells = (x: number[], y: number[]) => x.length === y.length && x.every((c, i) => c === y[i])
+
+/** 경사판·굴을 지나거나 눈더미에 멈추는 이동인가 */
+const touchesTiles = (tb: Engine, pos: Positions, m: { animal: number; dir: Dir }) => {
+  const path = slidePath(tb, pos, m.animal, m.dir)
+  return path.waypoints.length > 0 || tb.tiles!.snow.includes(path.end)
+}
+
+/** 서버 ice_move 가 TS 와 같은 결과를 내는지 확인하고 다음 위치를 돌려준다 */
+async function expectMove(c: SupabaseClient, code: string, tb: Engine, pos: Positions, animal: number, dir: Dir, target: Engine["targets"][number]) {
+  const to = slide(tb, pos, animal, dir)
+  if (to === pos[animal]) {
+    expect(await move(c, code, animal, dir)).toEqual({ ok: false, reason: "no_move" })
+    return pos
+  }
+  const next = pos.map((x, i) => (i === animal ? to : x))
+  expect(await move(c, code, animal, dir)).toEqual({ ok: true, positions: next, solved: isSolved(target, next) })
+  return next
+}
+
+/**
+ * 손으로 만든 고리: 굴 t2 에서 오른쪽으로 나와 경사판 s1("/")에서 위로, s2("/")에서 오른쪽으로 꺾여 굴 t1 로 들어가면 다시 t2.
+ * 동물 0(빨강, 경사판은 초록)은 t2 와 s1 사이에서 출발, 동물 1은 s1 바로 위(꺾인 다음 칸)에 있어 처음에는 s1 직전에서 멈춘다.
+ * 동물 1을 비키면 동물 0의 오른쪽 이동은 끝없이 돈다(이웃 금지·목표·가운데·둘레는 지킨다).
+ */
+function loopLayout(b: Engine) {
+  const targetCells = new Set(b.targets.map((t) => t.cell))
+  const banned = (c: number) => targetCells.has(c) || CENTER.includes(c) || CENTER_RING.includes(c)
+  for (let y = 2; y < 16; y++) {
+    for (let y2 = 0; y2 <= y - 2; y2++) {
+      for (let a = 0; a < 16; a++) {
+        for (let bx = a + 3; bx < 14; bx++) {
+          for (let cx = bx + 2; cx < 16; cx++) {
+            const t2 = y * 16 + a
+            const s1 = y * 16 + bx
+            const s2 = y2 * 16 + bx
+            const t1 = y2 * 16 + cx
+            if ([t1, t2, s1, s2].some(banned)) continue
+            const A = t2 + 1
+            const B = s1 - 16
+            if (CENTER.includes(A) || CENTER.includes(B)) continue
+            const others: number[] = []
+            for (let c = 0; c < 256 && others.length < 2; c++) {
+              const r = Math.floor(c / 16)
+              if (r === y || r === y - 1 || r === y2 || c % 16 === bx || CENTER.includes(c)) continue
+              others.push(c)
+            }
+            const tiles: Tiles = {
+              snow: [],
+              slopes: [
+                { cell: s1, color: 1, kind: "/" },
+                { cell: s2, color: 1, kind: "/" },
+              ],
+              tunnels: [[t1, t2]],
+            }
+            const tb: Engine = { ...b, tiles }
+            const positions = [A, B, ...others]
+            const first = slidePath(tb, positions, 0, 1)
+            if (first.looped || first.end !== s1 - 1) continue
+            const afterFirst = positions.map((c, i) => (i === 0 ? first.end : c))
+            for (const d of [0, 1, 2, 3] as Dir[]) {
+              const to = slide(tb, afterFirst, 1, d)
+              if (to === B) continue
+              // 동물 0 을 다시 출발 칸 A 로 돌려놓을 수는 없으므로, 고리 검사는 s1 직전 칸에서 출발해 본다
+              const cleared = afterFirst.map((c, i) => (i === 1 ? to : c))
+              if (!slidePath(tb, cleared, 0, 1).looped) continue
+              const states = [positions, afterFirst, cleared]
+              const target = b.targets.findIndex((t) => states.every((s) => !isSolved(t, s)))
+              if (target < 0) continue
+              return { tiles, tb, positions, target, bDir: d }
+            }
+          }
+        }
+      }
+    }
+  }
+  return null
+}
+
+describe("특수 타일과 보너스", () => {
+  test("타일 없는 라운드: 뷰 tiles 가 정규형 빈 값, 기존 동작 그대로", async () => {
+    const f = await room(1, false)
+    const b = generateBoard(mulberry32(301))
+    await start(f, b)
+    // 빈 객체로 보내도 정규형으로 저장된다
+    const p = plan(b, null, [], mulberry32(31))
+    await openTiled(f, 1, p.target, p.positions, p.pairs, {}, false)
+    let rd = await round(f)
+    expect(rd).toMatchObject({ tiles: EMPTY, bonus: false, bonus_awarded: null })
+    expect((await hostView(f)).board.round!.tiles).toEqual(EMPTY)
+    await skip(f, 1)
+    rd = await round(f)
+    expect(rd).toMatchObject({ phase: "result", outcome: "none", tiles: EMPTY, bonus_awarded: null, final_positions: applyMoves(b, p.positions, p.moves) })
+    expect((await board(f)).standings).toEqual([expect.objectContaining({ score: 0, bonuses: 0, targets: [] })])
+  })
+
+  test("ice_move 결과가 TS slide 와 같다: TILE_MAX 타일 라운드, 이동 30회 (경사판·굴 지나는 이동 포함되도록 배치 선택)", async () => {
+    const full = (_: Engine, p: Planned) =>
+      p.tiles.snow.length === TILE_MAX.snow && p.tiles.slopes.length === TILE_MAX.slope && p.tiles.tunnels.length === TILE_MAX.tunnel
+    const { f, p, tb, target } = await playingTiled(1, 311, { ok: full })
+    const a = f.players[0]
+    expect((await round(f)).tiles).toEqual(p.tiles)
+    await toDemo(f, [[0, 30]])
+    const rng = mulberry32(78)
+    let pos = p.positions
+    let slopes = 0
+    let tunnels = 0
+    let snow = 0
+    for (let i = 0; i < 30; i++) {
+      // 타일에 닿는 이동을 먼저 고른다(없으면 아무 안전한 이동)
+      let m = safeMove(tb, pos, target, rng)
+      for (let k = 0; k < 12 && !touchesTiles(tb, pos, m); k++) m = safeMove(tb, pos, target, rng)
+      const path = slidePath(tb, pos, m.animal, m.dir)
+      if (path.waypoints.some((w) => tb.tiles!.slopes.some((s) => s.cell === w.cell))) slopes++
+      if (path.waypoints.some((w) => w.teleport)) tunnels++
+      if (tb.tiles!.snow.includes(path.end)) snow++
+      pos = await expectMove(a, f.code, tb, pos, m.animal, m.dir, target)
+    }
+    expect(slopes).toBeGreaterThan(0)
+    expect(tunnels).toBeGreaterThan(0)
+    expect(snow).toBeGreaterThan(0)
+    expect((await board(f)).positions).toEqual(pos)
+  }, 60000)
+
+  test("되돌리기 후 같은 이동을 다시 해도 결과가 같다", async () => {
+    const tileMoves = (tb: Engine, pos: Positions, target: Engine["targets"][number]) => {
+      const out: { animal: number; dir: Dir }[] = []
+      for (let animal = 0; animal < 4; animal++) {
+        for (const dir of [0, 1, 2, 3] as Dir[]) {
+          const m = { animal, dir }
+          const to = slide(tb, pos, animal, dir)
+          if (to === pos[animal] || !touchesTiles(tb, pos, m) || isSolved(target, withMove(tb, pos, m))) continue
+          out.push(m)
+        }
+      }
+      return out
+    }
+    const { f, p, tb, target } = await playingTiled(1, 321, { ok: (b, q) => tileMoves(q.tb, q.positions, b.targets[q.target]).length >= 2 })
+    const a = f.players[0]
+    await toDemo(f, [[0, 30]])
+    const [m1, m2] = tileMoves(tb, p.positions, target)
+    const pos1 = await expectMove(a, f.code, tb, p.positions, m1.animal, m1.dir, target)
+    expect(await undo(a, f.code)).toEqual({ ok: true, positions: p.positions })
+    expect(await expectMove(a, f.code, tb, p.positions, m1.animal, m1.dir, target)).toEqual(pos1)
+    // 한 번 더: 두 번째 타일 이동을 이어서 하고 되돌렸다가 다시
+    const pos2 = withMove(tb, pos1, m2)
+    if (pos2[m2.animal] !== pos1[m2.animal] && !isSolved(target, pos2)) {
+      expect(await expectMove(a, f.code, tb, pos1, m2.animal, m2.dir, target)).toEqual(pos2)
+      expect(await undo(a, f.code)).toEqual({ ok: true, positions: pos1 })
+      expect(await expectMove(a, f.code, tb, pos1, m2.animal, m2.dir, target)).toEqual(pos2)
+    }
+    expect((await round(f)).demo).toMatchObject({ undos: 2 })
+  }, 30000)
+
+  test("고리 타일을 직접 보내도 ice_move 가 끝나고 결과를 돌려준다", async () => {
+    let found: { b: Engine; layout: NonNullable<ReturnType<typeof loopLayout>> } | null = null
+    for (let seed = 331; seed < 361 && !found; seed++) {
+      const b = generateBoard(mulberry32(seed))
+      const layout = loopLayout(b)
+      if (layout) found = { b, layout }
+    }
+    expect(found).not.toBeNull()
+    const { b, layout } = found!
+    const f = await room(1, false)
+    await start(f, b)
+    // 서버는 고리 검사를 하지 않으므로 받아 준다(해는 null = "12번 넘게")
+    await openTiled(f, 1, layout.target, layout.positions, null, layout.tiles, false)
+    expect((await round(f)).tiles).toEqual(layout.tiles)
+    await toDemo(f, [[0, 30]])
+    const a = f.players[0]
+    const target = b.targets[layout.target]
+    // 꺾인 다음 칸에 동물이 있으면 경사판 직전 칸에서 멈춘다
+    let pos = await expectMove(a, f.code, layout.tb, layout.positions, 0, 1, target)
+    expect(pos[0]).toBe(layout.tiles.slopes[0].cell - 1)
+    pos = await expectMove(a, f.code, layout.tb, pos, 1, layout.bDir, target)
+    // 이제 끝없는 고리: 1024 안전장치에서 멈춘 칸이 TS 와 같다
+    expect(slidePath(layout.tb, pos, 0, 1).looped).toBe(true)
+    const startedAt = Date.now()
+    pos = await expectMove(a, f.code, layout.tb, pos, 0, 1, target)
+    expect(Date.now() - startedAt).toBeLessThan(5000)
+    expect((await board(f)).positions).toEqual(pos)
+  }, 30000)
+
+  test("잘못된 타일은 invalid_puzzle: 눈더미 5개, 경사판 4개, 굴 3쌍, 타일끼리 이웃, 목표 칸 위, CENTER_RING 위, 시작 칸 위, 굴 한 칸만, kind 이상", async () => {
+    const f = await room(1, false)
+    const b = generateBoard(mulberry32(341))
+    await start(f, b)
+    const p = plan(b, null, [], mulberry32(41))
+    const open = (tiles: unknown) => openTiled(f, 1, p.target, p.positions, null, tiles, false)
+
+    // 다른 규칙을 모두 지키는 칸들(목표·가운데·둘레·시작 칸·서로 이웃 아님)
+    const free: number[] = []
+    const near = (x: number, y: number) => Math.abs((x % 16) - (y % 16)) + Math.abs(Math.floor(x / 16) - Math.floor(y / 16)) <= 1
+    for (let c = 0; c < 256 && free.length < 11; c++) {
+      if (b.targets.some((t) => t.cell === c) || CENTER.includes(c) || CENTER_RING.includes(c) || p.positions.includes(c)) continue
+      if (free.some((x) => near(x, c))) continue
+      free.push(c)
+    }
+    const slope = (cell: number) => ({ cell, color: 0, kind: "/" })
+    const neighbour = free[0] % 16 < 15 ? free[0] + 1 : free[0] - 1
+
+    const bad: unknown[] = [
+      { snow: free.slice(0, 5), slopes: [], tunnels: [] },
+      { snow: [], slopes: free.slice(0, 4).map(slope), tunnels: [] },
+      { snow: [], slopes: [], tunnels: [[free[0], free[1]], [free[2], free[3]], [free[4], free[5]]] },
+      { snow: [free[0], neighbour], slopes: [], tunnels: [] },
+      { snow: [], slopes: [slope(free[0])], tunnels: [[neighbour, free[1]]] },
+      { snow: [b.targets[0].cell], slopes: [], tunnels: [] },
+      { snow: [CENTER_RING[0]], slopes: [], tunnels: [] },
+      { snow: [CENTER[0]], slopes: [], tunnels: [] },
+      { snow: [p.positions[0]], slopes: [], tunnels: [] },
+      { snow: [], slopes: [], tunnels: [[free[0]]] },
+      { snow: [], slopes: [{ cell: free[0], color: 0, kind: "|" }], tunnels: [] },
+      { snow: [], slopes: [{ cell: free[0], color: 4, kind: "/" }], tunnels: [] },
+      { snow: [], slopes: [{ cell: free[0], kind: "/" }], tunnels: [] },
+      { snow: [free[0], free[0]], slopes: [], tunnels: [] },
+      { snow: [], slopes: [slope(free[0])], tunnels: [[free[0], free[1]]] },
+      { snow: [256], slopes: [], tunnels: [] },
+      { snow: [1.5], slopes: [], tunnels: [] },
+      { snow: free[0], slopes: [], tunnels: [] },
+      [],
+      null,
+    ]
+    for (const tiles of bad) await expect(open(tiles), JSON.stringify(tiles)).rejects.toThrow("invalid_puzzle")
+    expect((await board(f)).round).toBeNull()
+
+    // 최대 개수(4/3/2쌍)는 받는다. 경사판의 남는 필드는 버리고 정규형으로 저장
+    const ok = {
+      snow: free.slice(0, 4),
+      slopes: [{ ...slope(free[4]), extra: 1 }, { cell: free[5], color: 3, kind: "\\" }, slope(free[6])],
+      tunnels: [
+        [free[7], free[8]],
+        [free[9], free[10]],
+      ],
+    }
+    await open(ok)
+    expect((await round(f)).tiles).toEqual({ ...ok, slopes: [slope(free[4]), ok.slopes[1], ok.slopes[2]] })
+  })
+
+  test("타일을 반영한 해만 받는다: 타일 없는 보드 기준 해를 타일 라운드에 보내면 invalid_puzzle (그런 배치를 골라서)", async () => {
+    let plainPairs: Pair[] = []
+    const { b, p } = findTiled(351, (b, q) => {
+      const plain = solve(b, q.positions, b.targets[q.target], { maxStates: 500_000 })
+      if (!plain.moves || plain.moves.length === 0) return false
+      if (isSolved(b.targets[q.target], applyMoves(q.tb, q.positions, plain.moves))) return false
+      plainPairs = plain.moves.map((m) => [m.animal, m.dir] as Pair)
+      return true
+    })
+    const f = await room(1, false)
+    await start(f, b)
+    await expect(openTiled(f, 1, p.target, p.positions, plainPairs, p.tiles, false)).rejects.toThrow("invalid_puzzle")
+    // 타일을 반영한 최단 해는 받는다(같은 번호는 한 번 열리면 무시되므로 맨 마지막에 연다)
+    await openTiled(f, 1, p.target, p.positions, p.pairs, p.tiles, false)
+    expect((await hostView(f)).host.solution).toEqual(p.pairs)
+  })
+
+  test("보너스 라운드에서 최단 횟수로 성공하면 bonus_awarded true, score 2, bonuses 1", async () => {
+    const { f, b, p } = await playingTiled(1, 361, { bonus: true })
+    const a = f.players[0]
+    expect(await round(f)).toMatchObject({ bonus: true, bonus_awarded: null })
+    await toDemo(f, [[0, p.moves.length]])
+    let pos = p.positions
+    for (const m of p.moves) pos = await expectMove(a, f.code, p.tb, pos, m.animal, m.dir, b.targets[p.target])
+    const shown = await board(f)
+    expect(shown.round).toMatchObject({ phase: "result", outcome: "success", bonus: true, bonus_awarded: true, solution_len: p.moves.length })
+    expect(shown.standings[0]).toMatchObject({ score: 2, bonuses: 1, rank: 1, targets: [p.target] })
+  }, 30000)
+
+  test("보너스 라운드에서 더 길게 성공하면 bonus_awarded false, score 1", async () => {
+    // 한 번 돌아간 뒤 최단 해로 가면 전체가 최단보다 긴 배치를 고른다
+    let detour: { first: { animal: number; dir: Dir }; rest: { animal: number; dir: Dir }[] } | null = null
+    const { f, p, tb, target } = await playingTiled(1, 371, {
+      bonus: true,
+      ok: (bb, q) => {
+        const t = bb.targets[q.target]
+        for (let animal = 0; animal < 4; animal++) {
+          for (const dir of [0, 1, 2, 3] as Dir[]) {
+            const pos1 = withMove(q.tb, q.positions, { animal, dir })
+            if (pos1[animal] === q.positions[animal] || isSolved(t, pos1)) continue
+            const rest = solve(q.tb, pos1, t, { maxStates: 200_000 }).moves
+            if (rest && 1 + rest.length > q.moves.length && 1 + rest.length <= 30) {
+              detour = { first: { animal, dir }, rest }
+              return true
+            }
+          }
+        }
+        return false
+      },
+    })
+    const a = f.players[0]
+    await toDemo(f, [[0, 30]])
+    const d = detour!
+    let pos = p.positions
+    for (const m of [d.first, ...d.rest]) pos = await expectMove(a, f.code, tb, pos, m.animal, m.dir, target)
+    const shown = await board(f)
+    expect(shown.round).toMatchObject({ outcome: "success", bonus: true, bonus_awarded: false })
+    expect(shown.round!.demo!.moves.length).toBeGreaterThan(p.moves.length)
+    expect(shown.standings[0]).toMatchObject({ score: 1, bonuses: 0, targets: [p.target] })
+  }, 40000)
+
+  test("보너스 꺼진 라운드에서 최단 횟수 성공은 보너스 없음", async () => {
+    const { f, p, tb, target } = await playingTiled(1, 381, { bonus: false })
+    const a = f.players[0]
+    await toDemo(f, [[0, p.moves.length]])
+    let pos = p.positions
+    for (const m of p.moves) pos = await expectMove(a, f.code, tb, pos, m.animal, m.dir, target)
+    const shown = await board(f)
+    expect(shown.round).toMatchObject({ outcome: "success", bonus: false, bonus_awarded: false })
+    expect(shown.standings[0]).toMatchObject({ score: 1, bonuses: 0 })
+  }, 30000)
+
+  test("최단 해가 null 인 보너스 라운드 성공은 보너스 없음", async () => {
+    const { f, p, tb, target } = await playingTiled(1, 391, { bonus: true, solution: "null" })
+    const a = f.players[0]
+    await toDemo(f, [[0, p.moves.length]])
+    let pos = p.positions
+    for (const m of p.moves) pos = await expectMove(a, f.code, tb, pos, m.animal, m.dir, target)
+    const shown = await board(f)
+    expect(shown.round).toMatchObject({ outcome: "success", bonus: true, bonus_awarded: false, solution: null, solution_exceeded: true })
+    expect(shown.standings[0]).toMatchObject({ score: 1, bonuses: 0 })
+  }, 30000)
+
+  test("모두 실패 시 다음 위치 = 타일 반영한 최적해 끝 위치", async () => {
+    // 타일을 빼고 적용하면 끝 위치가 달라지는 배치를 골라 타일 반영 여부를 가린다
+    const { f, b, p, tb } = await playingTiled(1, 401, {
+      ok: (bb, q) => !sameCells(applyMoves(bb, q.positions, q.moves), applyMoves(q.tb, q.positions, q.moves)),
+    })
+    await toDemo(f, [[0, 5]])
+    expect(await giveUp(f.players[0], f.code)).toEqual({ ok: true })
+    const end = applyMoves(tb, p.positions, p.moves)
+    expect(end).not.toEqual(applyMoves(b, p.positions, p.moves))
+    const shown = await board(f)
+    expect(shown.round).toMatchObject({ phase: "result", outcome: "none", final_positions: end, bonus_awarded: null })
+    expect(shown.positions).toEqual(end)
   }, 30000)
 })
