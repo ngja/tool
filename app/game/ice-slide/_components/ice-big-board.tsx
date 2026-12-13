@@ -1,7 +1,7 @@
 "use client"
 
 // 얼음판 대소동 큰 화면(전광판·진행자 크게 보기 공용)
-import { useState, type ReactNode } from "react"
+import { useEffect, useState, type ReactNode } from "react"
 import { QRCodeSVG } from "qrcode.react"
 import { Play, Square } from "lucide-react"
 import { Button } from "@/components/ui/button"
@@ -11,7 +11,10 @@ import { replayFrames, resultLine, solutionMoves, targetLabel } from "@/lib/game
 import { useRemainingSeconds } from "@/lib/game/party/hooks"
 import type { IceBid, IceBoard, IceRound } from "@/lib/game/party/types"
 import { Animal, TargetIcon } from "./animals"
-import { IceBoardSvg } from "./ice-board"
+import { IceBoardSvg, REPLAY_MS } from "./ice-board"
+
+/** 재생이 끝난 뒤 마지막 프레임을 보여 주는 시간(ms). 그 뒤 지금 위치로 돌아간다 */
+const REPLAY_HOLD_MS = 2000
 
 const formatClock = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`
 
@@ -19,6 +22,7 @@ const formatClock = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padSt
  * 큰 화면: 보드, 현재 목표, 입찰 목록, 타이머(입찰·준비·시연), 시연 현황, 결과와 최단 해 재생, 순위. 시작 전에는 참여 QR.
  * hideSolution 이면 최단 해 경로 재생(자동 재생과 버튼)을 하지 않는다(결과 문구는 보인다).
  * autoReplay 면 라운드가 결과에 들어설 때 최단 해를 라운드마다 한 번 저절로 재생한다(무인 전광판용).
+ * 재생은 마지막 프레임에서 2초 멈춘 뒤 지금 위치로 돌아간다.
  * corner 는 오른쪽 위에 얹는 버튼(진행자의 닫기 등)
  */
 export function IceBigBoard({
@@ -83,7 +87,13 @@ function Game({ board, hideSolution, autoReplay }: { board: IceBoard; hideSoluti
     if (!engine || !round) return
     setReplayState({ round: round.number, frames: replayFrames(engine, round.start_positions, solutionMoves(round.solution)) })
   }
-  // 자동 재생: 결과에 들어선 라운드마다 한 번(렌더 중 파생 상태 갱신). 재생은 경로 끝 위치에서 멈춘다
+  // 재생이 끝나면 마지막 프레임을 잠깐 보여 주고 지금 위치(board.positions)로 돌아간다
+  useEffect(() => {
+    if (!replayState) return
+    const id = setTimeout(() => setReplayState(null), (replayState.frames.length - 1) * REPLAY_MS + REPLAY_HOLD_MS)
+    return () => clearTimeout(id)
+  }, [replayState])
+  // 자동 재생: 결과에 들어선 라운드마다 한 번(렌더 중 파생 상태 갱신)
   const [autoPlayed, setAutoPlayed] = useState<number | null>(null)
   if (autoReplay && canReplay && round && autoPlayed !== round.number) {
     setAutoPlayed(round.number)

@@ -11,7 +11,7 @@ import { AnimalShape, ICE_COLORS, ICE_INK, TargetShape } from "./animals"
 const U = 10
 const W = SIZE * U
 /** 재생 프레임 간격(ms) */
-const REPLAY_MS = 700
+export const REPLAY_MS = 700
 
 const ICE = "#eaf5fc"
 const ICE_ALT = "#e0eff9"
