@@ -133,7 +133,6 @@ function tryGenerate(rng: Rng): Board | null {
   const kinds: { color: number | null; shape: number | null }[] = []
   for (let c = 0; c < 4; c++) for (let s = 0; s < 4; s++) kinds.push({ color: c, shape: s })
   shuffle(kinds, rng)
-  kinds.push({ color: null, shape: null })
 
   const extraQuadrant = randInt(rng, 0, 3)
   const targets: Target[] = []
@@ -169,7 +168,7 @@ function tryGenerate(rng: Rng): Board | null {
         const [d1, d2] = corners[randInt(rng, 0, 3)]
         addWall(walls, cell, d1)
         addWall(walls, cell, d2)
-        targets.push({ cell, ...kinds[k++] })
+        targets.push({ cell, ...(need === 5 && n === 4 ? { color: null, shape: null } : kinds[k++]) })
         placed = true
       }
       if (!placed) return null

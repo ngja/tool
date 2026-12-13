@@ -180,6 +180,26 @@ describe("generateBoard", () => {
   })
 })
 
+describe("무지개 목표 위치", () => {
+  it("사분면이 시드마다 달라지고, 5개가 있는 사분면이 무지개의 사분면이다", () => {
+    const seen = new Set<number>()
+    for (let seed = 1; seed <= 200; seed++) {
+      const b = generateBoard(mulberry32(seed))
+      const count = [0, 0, 0, 0]
+      let rq = -1
+      for (const t of b.targets) {
+        const q = (t.cell % SIZE < 8 ? 0 : 1) + (Math.floor(t.cell / SIZE) < 8 ? 0 : 2)
+        count[q]++
+        if (t.color === null) rq = q
+      }
+      expect(count[rq]).toBe(5)
+      expect(count.filter((n) => n === 4)).toHaveLength(3)
+      seen.add(rq)
+    }
+    expect(seen.size).toBe(4)
+  })
+})
+
 describe("randomPositions", () => {
   it("서로 다르고 CENTER 아님 (시드 200개)", () => {
     for (let seed = 1; seed <= 200; seed++) {
