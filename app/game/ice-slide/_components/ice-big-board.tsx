@@ -17,25 +17,29 @@ const formatClock = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padSt
 
 /**
  * 큰 화면: 보드, 현재 목표, 입찰 목록, 타이머(입찰·준비·시연), 시연 현황, 결과와 최단 해 재생, 순위. 시작 전에는 참여 QR.
- * hideSolution 이면 최단 해(결과 문구와 재생 버튼)를 보이지 않는다. corner 는 오른쪽 위에 얹는 버튼(진행자의 닫기 등)
+ * hideSolution 이면 최단 해 경로 재생(자동 재생과 버튼)을 하지 않는다(결과 문구는 보인다).
+ * autoReplay 면 라운드가 결과에 들어설 때 최단 해를 라운드마다 한 번 저절로 재생한다(무인 전광판용).
+ * corner 는 오른쪽 위에 얹는 버튼(진행자의 닫기 등)
  */
 export function IceBigBoard({
   board,
   code,
   joinUrl,
   hideSolution = false,
+  autoReplay = false,
   corner,
 }: {
   board: IceBoard
   code: string
   joinUrl: string
   hideSolution?: boolean
+  autoReplay?: boolean
   corner?: ReactNode
 }) {
   return (
     <div className="fixed inset-0 z-[60] flex flex-col overflow-y-auto bg-[#0b1220] text-white lg:overflow-hidden">
       {corner && <div className="absolute right-3 top-3 z-10">{corner}</div>}
-      {board.status === "lobby" ? <Lobby board={board} code={code} joinUrl={joinUrl} /> : <Game board={board} hideSolution={hideSolution} />}
+      {board.status === "lobby" ? <Lobby board={board} code={code} joinUrl={joinUrl} /> : <Game board={board} hideSolution={hideSolution} autoReplay={autoReplay} />}
     </div>
   )
 }
@@ -65,7 +69,7 @@ function Lobby({ board, code, joinUrl }: { board: IceBoard; code: string; joinUr
   )
 }
 
-function Game({ board, hideSolution }: { board: IceBoard; hideSolution: boolean }) {
+function Game({ board, hideSolution, autoReplay }: { board: IceBoard; hideSolution: boolean; autoReplay: boolean }) {
   const round = board.round
   const engine: Board | null = board.walls && board.targets ? { walls: board.walls, targets: board.targets } : null
   const target = round && board.targets ? board.targets[round.target] : null
@@ -74,11 +78,17 @@ function Game({ board, hideSolution }: { board: IceBoard; hideSolution: boolean 
   const [replayState, setReplayState] = useState<{ round: number; frames: Positions[] } | null>(null)
   const replayOn = !!round && round.phase === "result" && replayState?.round === round.number
   const replay = replayOn ? replayState.frames : null
+  const canReplay = !hideSolution && !!engine && !!round && round.phase === "result" && (round.solution?.length ?? 0) > 0
   const startReplay = () => {
     if (!engine || !round) return
     setReplayState({ round: round.number, frames: replayFrames(engine, round.start_positions, solutionMoves(round.solution)) })
   }
-  const canReplay = !hideSolution && !!round && round.phase === "result" && (round.solution?.length ?? 0) > 0
+  // 자동 재생: 결과에 들어선 라운드마다 한 번(렌더 중 파생 상태 갱신). 재생은 경로 끝 위치에서 멈춘다
+  const [autoPlayed, setAutoPlayed] = useState<number | null>(null)
+  if (autoReplay && canReplay && round && autoPlayed !== round.number) {
+    setAutoPlayed(round.number)
+    startReplay()
+  }
 
   return (
     <div className="flex flex-1 flex-col gap-4 p-4 lg:min-h-0 lg:flex-row lg:p-5">
@@ -122,7 +132,6 @@ function Game({ board, hideSolution }: { board: IceBoard; hideSolution: boolean 
         ) : round ? (
           <RoundStatus
             round={round}
-            hideSolution={hideSolution}
             replay={
               canReplay ? (
                 <Button
@@ -155,7 +164,7 @@ function Game({ board, hideSolution }: { board: IceBoard; hideSolution: boolean 
   )
 }
 
-function RoundStatus({ round, hideSolution, replay, stopReplay }: { round: IceRound; hideSolution: boolean; replay: ReactNode; stopReplay: ReactNode }) {
+function RoundStatus({ round, replay, stopReplay }: { round: IceRound; replay: ReactNode; stopReplay: ReactNode }) {
   const counting = round.phase === "bidding" || round.phase === "demo"
   const seconds = useRemainingSeconds(counting ? round.remaining_ms : null)
   const ready = useRemainingSeconds(round.phase === "demo" ? round.ready_ms : null)
@@ -207,7 +216,7 @@ function RoundStatus({ round, hideSolution, replay, stopReplay }: { round: IceRo
   }
 
   // 결과
-  const line = hideSolution ? "" : resultLine(round)
+  const line = resultLine(round)
   const winner = round.outcome === "success" && demo ? demo : null
   return (
     <section className="space-y-3">

@@ -63,7 +63,7 @@ function IceDisplayRoom({ code }: { code: string }) {
   if (isFatalPartyError(errorCode)) return <Message text={describePartyError(error)} />
   if (!view) return <Message text="방 정보를 불러오는 중..." />
 
-  return <IceBigBoard board={view.board} code={code} joinUrl={origin ? `${origin}${ICE_BASE_PATH}/${code}` : ""} />
+  return <IceBigBoard board={view.board} code={code} autoReplay joinUrl={origin ? `${origin}${ICE_BASE_PATH}/${code}` : ""} />
 }
 
 /** 얼음판 대소동 전광판 */
