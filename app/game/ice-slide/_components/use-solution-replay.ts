@@ -29,7 +29,7 @@ export function useSolutionReplay(engine: Board | null, round: IceRound | null, 
 
   const start = () => {
     if (!engine || !round) return
-    setState({ round: round.number, frames: replayFrames(engine, round.start_positions, solutionMoves(round.solution)) })
+    setState({ round: round.number, frames: replayFrames(engine, round.start_positions, solutionMoves(round.solution)).map((f) => f.positions) })
   }
 
   return { frames: on && state ? state.frames : null, on, canReplay, start, stop: () => setState(null) }

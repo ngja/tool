@@ -12,7 +12,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { cn } from "@/lib/utils"
 import { useRoomEvents, useWakeLock } from "@/lib/buzzer/hooks"
 import { BID_MAX, BID_MIN, DEMO_SECS, type Board, type Dir, type Positions } from "@/lib/game/ice-slide"
-import { ANIMAL_NAMES, createResponseGate, ICE_BASE_PATH, resultLine, targetLabel } from "@/lib/game/ice-slide-online"
+import { ANIMAL_NAMES, createResponseGate, engineBoard, ICE_BASE_PATH, resultLine, targetLabel } from "@/lib/game/ice-slide-online"
 import { describePartyError, isGoneError, partyApi, partyErrorCode } from "@/lib/game/party/api"
 import { useRemainingSeconds } from "@/lib/game/party/hooks"
 import type { IceBid, IceBidResult, IceBoard, IceDemo, IceMoveResult, IceMyView, IceRound, IceUndoResult, PartyEvent } from "@/lib/game/party/types"
@@ -341,7 +341,7 @@ function Playing({
   onChanged: () => Promise<void>
 }) {
   const round = board.round
-  const engine: Board | null = useMemo(() => (board.walls && board.targets ? { walls: board.walls, targets: board.targets } : null), [board.walls, board.targets])
+  const engine: Board | null = useMemo(() => engineBoard(board), [board])
   const target = round && board.targets ? board.targets[round.target] : null
 
   const counting = !!round && (round.phase === "bidding" || round.phase === "demo")
@@ -871,7 +871,7 @@ function StandingsList({ board, meId }: { board: IceBoard; meId: string | null }
 function Finished({ board, meId }: { board: IceBoard; meId: string | null }) {
   const mine = board.standings.find((s) => s.id === meId) ?? null
   const round = board.round
-  const engine: Board | null = useMemo(() => (board.walls && board.targets ? { walls: board.walls, targets: board.targets } : null), [board.walls, board.targets])
+  const engine: Board | null = useMemo(() => engineBoard(board), [board])
   const replay = useSolutionReplay(engine, round)
   // _ice_finish 가 마지막 라운드 결과와 게임 끝을 한 번에 정하므로, 그 결과를 여기서 보여 준다
   const lastResult = round?.phase === "result" ? round : null

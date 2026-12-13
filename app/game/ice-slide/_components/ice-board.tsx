@@ -128,7 +128,7 @@ export function IceBoardSvg({
   })
   if (!samePositions(motion.target, wanted)) {
     const current = motion.steps ? motion.steps[motion.step] : motion.target
-    const steps = replaying ? null : stepFrames(current, wanted, moves ?? [])
+    const steps = replaying ? null : (stepFrames(board, current, wanted, moves ?? [])?.map((f) => f.positions) ?? null)
     setMotion({ target: wanted, steps, step: 0, jump: !steps && !isSingleSlide(current, wanted) })
   }
   useEffect(() => {

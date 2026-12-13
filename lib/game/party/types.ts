@@ -1,4 +1,5 @@
 import type { Rule, Segment } from "../hidden-market"
+import type { Tiles } from "../ice-slide"
 
 /** 공용 온라인 방을 쓰는 게임 */
 export type PartyGameId = "cube" | "rect" | "flag" | "poker" | "stock" | "ice"
@@ -314,9 +315,15 @@ export type IceRound = {
   solution_len: number | null
   /** 결과 뒤에만 의미가 있다. 최단 해가 상한(12번) 초과 */
   solution_exceeded: boolean
+  /** 이 라운드의 특수 타일 (없으면 모두 빈 배열) */
+  tiles: Tiles
+  /** 최단 해 보너스 스위치가 켜진 라운드 */
+  bonus: boolean
+  /** 성공 결과에서 보너스를 받았는지. 성공 결과가 아니면 null */
+  bonus_awarded: boolean | null
 }
 
-export type IceStanding = { id: string; name: string; score: number; rank: number; targets: number[] }
+export type IceStanding = { id: string; name: string; score: number; rank: number; targets: number[]; bonuses: number }
 
 export type IceBoard = {
   status: "lobby" | "playing" | "ended"

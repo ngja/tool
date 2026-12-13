@@ -1,5 +1,23 @@
 // 얼음판 대소동 온라인 화면용 순수 함수: 이름, 경로 재생 프레임, 결과 문구, 자동 재생 여부, 마감 키, 밀린 이동 프레임, 응답 순서, 다음 라운드 계획.
-import { applyMove, planRound, SIZE, SOLVE_MAX_DEPTH, type Board, type Dir, type Move, type Positions, type Target } from "./ice-slide"
+import {
+  generateTiles,
+  isSolved,
+  NO_COUNTS,
+  NO_TILES,
+  planRound,
+  reachesWithin1,
+  SIZE,
+  slidePath,
+  SOLVE_MAX_DEPTH,
+  type Board,
+  type Dir,
+  type Move,
+  type Positions,
+  type Target,
+  type TileCounts,
+  type Tiles,
+} from "./ice-slide"
+import type { SolveResult } from "./ice-slide-solver"
 import type { IceBoard, IceDemoMove, IceRound } from "./party/types"
 
 export const ICE_BASE_PATH = "/game/ice-slide"
@@ -14,13 +32,46 @@ export function targetLabel(t: Target): string {
   return `${COLOR_NAMES[t.color]} ${SHAPE_NAMES[t.shape]} · ${ANIMAL_NAMES[t.color]}`
 }
 
-/** 시작 위치부터 이동을 하나씩 적용한 위치들(시작 포함, 길이 moves+1). 제자리 이동은 위치가 그대로 */
-export function replayFrames(board: Board, start: Positions, moves: Move[]): Positions[] {
-  const frames: Positions[] = [start]
+/** 화면에 그릴 한 프레임: 위치와, 굴 출구로 순간이동한 프레임인지 */
+export type MotionFrame = { positions: Positions; teleport: boolean }
+
+/** 보드 + 지금 라운드의 타일(없으면 타일 없음). 시작 전이면 null */
+export function engineBoard(board: IceBoard): Board | null {
+  if (!board.walls || !board.targets) return null
+  return { walls: board.walls, targets: board.targets, tiles: board.round?.tiles ?? NO_TILES }
+}
+
+export type RoundRules = { counts: TileCounts; bonus: boolean }
+
+/** 라운드에서 타일 개수(굴은 쌍 수)와 보너스 여부를 되살린다 */
+export function rulesOf(round: IceRound | null): RoundRules {
+  if (!round) return { counts: NO_COUNTS, bonus: false }
+  const t = round.tiles
+  return { counts: { snow: t.snow.length, slope: t.slopes.length, tunnel: t.tunnels.length }, bonus: round.bonus }
+}
+
+/** 이동 하나가 지나는 프레임들(시작 제외). 경사판·굴 입구 칸을 거치고 굴 출구 프레임은 teleport. 제자리면 빈 배열 */
+export function expandMove(board: Board, positions: Positions, move: Move): MotionFrame[] {
+  const { end, waypoints } = slidePath(board, positions, move.animal, move.dir)
+  const cells = [...waypoints, { cell: end, teleport: false }]
+  const frames: MotionFrame[] = []
+  let last = positions[move.animal]
+  for (const w of cells) {
+    if (w.cell === last) continue
+    last = w.cell
+    frames.push({ positions: positions.map((c, a) => (a === move.animal ? w.cell : c)), teleport: w.teleport })
+  }
+  return frames
+}
+
+/** 시작 위치부터 이동을 하나씩 적용한 프레임들(첫 프레임 = 시작). 제자리 이동은 프레임이 없다 */
+export function replayFrames(board: Board, start: Positions, moves: Move[]): MotionFrame[] {
+  const frames: MotionFrame[] = [{ positions: start, teleport: false }]
   let cur = start
   for (const m of moves) {
-    cur = applyMove(board, cur, m) ?? cur
-    frames.push(cur)
+    const step = expandMove(board, cur, m)
+    frames.push(...step)
+    if (step.length > 0) cur = step[step.length - 1].positions
   }
   return frames
 }
@@ -40,6 +91,7 @@ export function resultLine(round: IceRound): string {
   if (round.phase !== "result") return ""
   const best = round.solution_len
   if (round.outcome === "success") {
+    if (round.bonus_awarded) return "최단 해! 보너스 +1"
     const used = round.demo?.moves.length ?? null
     if (best === null || used === null) return ""
     return used > best ? `사실 ${best}번이면 됐어요` : "최단 해!"
@@ -71,11 +123,11 @@ export function tickDeadlineKey(round: IceRound | null): string | null {
  * 이동 하나씩 거친 프레임들(current 제외, next 포함). 설명되지 않거나 같은 위치면 null.
  * 폴링 한 번에 이동이 여럿 들어와도 동물이 벽을 뚫고 대각선으로 미끄러지지 않게 한다
  */
-export function stepFrames(current: Positions, next: Positions, moves: IceDemoMove[]): Positions[] | null {
+export function stepFrames(board: Board, current: Positions, next: Positions, moves: IceDemoMove[]): MotionFrame[] | null {
   if (samePositions(current, next)) return null
   // 새 이동이 적은 쪽(뒤에서부터)을 먼저 본다
   for (let k = moves.length - 1; k >= 0; k--) {
-    const frames: Positions[] = []
+    const frames: MotionFrame[] = []
     let cur = current
     let ok = true
     for (let i = k; i < moves.length; i++) {
@@ -84,8 +136,13 @@ export function stepFrames(current: Positions, next: Positions, moves: IceDemoMo
         ok = false
         break
       }
-      cur = cur.map((c, a) => (a === m.a ? m.to : c))
-      frames.push(cur)
+      let step = expandMove(board, cur, { animal: m.a, dir: m.d as Dir })
+      // 보드로 다시 계산한 도착 칸이 서버 기록과 다르면 기록을 따라 한 번에 옮긴다
+      if (step.length === 0 || step[step.length - 1].positions[m.a] !== m.to) {
+        step = [{ positions: cur.map((c, a) => (a === m.a ? m.to : c)), teleport: false }]
+      }
+      frames.push(...step)
+      cur = step[step.length - 1].positions
     }
     if (ok && samePositions(cur, next)) return frames
   }
@@ -126,11 +183,43 @@ export function createResponseGate() {
   }
 }
 
-/** 다음 라운드의 목표와 시작 배치. status 가 playing 이고 round 가 null 이거나 result 일 때만 부른다 */
-export function nextRoundPlan(board: IceBoard, rng: () => number = Math.random): { target: number; positions: Positions } {
+/** 다음 라운드의 목표·시작 배치·특수 타일. status 가 playing 이고 round 가 null 이거나 result 일 때만 부른다 */
+export function nextRoundPlan(
+  board: IceBoard,
+  counts: TileCounts,
+  rng: () => number = Math.random,
+): { target: number; positions: Positions; tiles: Tiles } {
   return planRound(
     { walls: board.walls ?? [], targets: board.targets ?? [] },
-    { positions: board.positions, mode: board.mode, used: board.used },
+    { positions: board.positions, mode: board.mode, used: board.used, counts },
     rng,
   )
+}
+
+const TILE_RETRIES = 3
+
+/**
+ * 라운드 계획 + 최단 해. 해가 없는데 타일이 있으면 같은 목표·배치로 타일만 다시 만들어(최대 3번 더) 해를 찾는다.
+ * 새 타일에서 목표가 이미 풀렸거나 한 번에 닿으면 그 시도는 버린다. 끝내 못 찾으면 처음 계획과 moves null
+ */
+export async function prepareRound(
+  board: IceBoard,
+  counts: TileCounts,
+  solveFn: (b: Board, p: Positions, t: Target) => Promise<SolveResult>,
+  rng: () => number = Math.random,
+): Promise<{ target: number; positions: Positions; tiles: Tiles; moves: Move[] | null }> {
+  const plan = nextRoundPlan(board, counts, rng)
+  const bare: Board = { walls: board.walls ?? [], targets: board.targets ?? [] }
+  const target = bare.targets[plan.target]
+  const first = await solveFn({ ...bare, tiles: plan.tiles }, plan.positions, target)
+  if (first.moves !== null) return { ...plan, moves: first.moves }
+  if (counts.snow + counts.slope + counts.tunnel === 0) return { ...plan, moves: null }
+  for (let i = 0; i < TILE_RETRIES; i++) {
+    const tiles = generateTiles(bare, plan.positions, counts, rng)
+    const tiled: Board = { ...bare, tiles }
+    if (isSolved(target, plan.positions) || reachesWithin1(tiled, plan.positions, target)) continue
+    const r = await solveFn(tiled, plan.positions, target)
+    if (r.moves !== null) return { target: plan.target, positions: plan.positions, tiles, moves: r.moves }
+  }
+  return { ...plan, moves: null }
 }

@@ -7,7 +7,7 @@ import { Play, Square } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
 import { DEMO_SECS, type Board } from "@/lib/game/ice-slide"
-import { resultLine, shouldAutoReplay, targetLabel } from "@/lib/game/ice-slide-online"
+import { engineBoard, resultLine, shouldAutoReplay, targetLabel } from "@/lib/game/ice-slide-online"
 import { useRemainingSeconds } from "@/lib/game/party/hooks"
 import type { IceBid, IceBoard, IceRound } from "@/lib/game/party/types"
 import { Animal, TargetIcon } from "./animals"
@@ -73,7 +73,7 @@ function Lobby({ board, code, joinUrl }: { board: IceBoard; code: string; joinUr
 
 function Game({ board, hideSolution, autoReplay }: { board: IceBoard; hideSolution: boolean; autoReplay: boolean }) {
   const round = board.round
-  const engine: Board | null = board.walls && board.targets ? { walls: board.walls, targets: board.targets } : null
+  const engine: Board | null = engineBoard(board)
   const target = round && board.targets ? board.targets[round.target] : null
 
   const replay = useSolutionReplay(engine, round, !hideSolution)

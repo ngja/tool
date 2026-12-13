@@ -1,11 +1,15 @@
 import { describe, expect, it } from "vitest"
-import { applyMoves, generateBoard, type Move } from "./ice-slide"
+import { applyMoves, generateBoard, NO_COUNTS, NO_TILES, reachesWithin1, isSolved, type Board, type Move, type Tiles } from "./ice-slide"
 import {
   ANIMAL_NAMES,
   COLOR_NAMES,
   ICE_BASE_PATH,
   SHAPE_NAMES,
   createResponseGate,
+  engineBoard,
+  expandMove,
+  prepareRound,
+  rulesOf,
   isSingleSlide,
   nextRoundPlan,
   replayFrames,
@@ -60,11 +64,11 @@ describe("replayFrames", () => {
   it("시작 포함 길이 moves+1, 마지막은 applyMoves", () => {
     const frames = replayFrames(board, start, moves)
     expect(frames).toHaveLength(moves.length + 1)
-    expect(frames[0]).toEqual(start)
-    expect(frames[frames.length - 1]).toEqual(applyMoves(board, start, moves))
+    expect(frames[0]).toEqual({ positions: start, teleport: false })
+    expect(frames[frames.length - 1].positions).toEqual(applyMoves(board, start, moves))
   })
   it("이동이 없으면 시작만", () => {
-    expect(replayFrames(board, start, [])).toEqual([start])
+    expect(replayFrames(board, start, [])).toEqual([{ positions: start, teleport: false }])
   })
 })
 
@@ -101,7 +105,7 @@ describe("toMoves / solutionMoves", () => {
       { animal: 3, dir: 0 },
     ]
     const frames = replayFrames(board, start, moves)
-    const demoMoves = moves.map((m, i) => ({ a: m.animal, d: m.dir, from: frames[i][m.animal], to: frames[i + 1][m.animal] }))
+    const demoMoves = moves.map((m, i) => ({ a: m.animal, d: m.dir, from: frames[i].positions[m.animal], to: frames[i + 1].positions[m.animal] }))
     expect(replayFrames(board, start, toMoves(demoMoves))).toEqual(frames)
   })
 })
@@ -122,6 +126,9 @@ function round(partial: Partial<IceRound>): IceRound {
     solution: null,
     solution_len: null,
     solution_exceeded: false,
+    tiles: NO_TILES,
+    bonus: false,
+    bonus_awarded: null,
     ...partial,
   }
 }
@@ -169,15 +176,22 @@ describe("nextRoundPlan", () => {
   it("쓴 목표를 피한다", () => {
     const used = Array.from({ length: 16 }, (_, i) => i)
     for (let s = 1; s <= 10; s++) {
-      expect(nextRoundPlan(iceBoard({ used }), seeded(s)).target).toBe(16)
+      expect(nextRoundPlan(iceBoard({ used }), NO_COUNTS, seeded(s)).target).toBe(16)
     }
   })
   it("이어가기는 board.positions 를 그대로 쓴다", () => {
-    const plan = nextRoundPlan(iceBoard({ used: [0] }), seeded(5))
+    const plan = nextRoundPlan(iceBoard({ used: [0] }), NO_COUNTS, seeded(5))
     expect(plan.positions).toEqual([0, 15, 240, 255])
   })
+  it("counts 를 반영해 타일을 만든다", () => {
+    const plan = nextRoundPlan(iceBoard({}), { snow: 3, slope: 2, tunnel: 1 }, seeded(5))
+    expect(plan.tiles.snow).toHaveLength(3)
+    expect(plan.tiles.slopes).toHaveLength(2)
+    expect(plan.tiles.tunnels).toHaveLength(1)
+    expect(nextRoundPlan(iceBoard({}), NO_COUNTS, seeded(5)).tiles).toEqual(NO_TILES)
+  })
   it("무작위 모드는 새 배치", () => {
-    const plan = nextRoundPlan(iceBoard({ mode: "random" }), seeded(5))
+    const plan = nextRoundPlan(iceBoard({ mode: "random" }), NO_COUNTS, seeded(5))
     expect(new Set(plan.positions).size).toBe(4)
   })
 })
@@ -217,6 +231,7 @@ describe("shouldAutoReplay", () => {
 })
 
 describe("stepFrames", () => {
+  const open: Board = { walls: new Array(256).fill(0), targets: [] }
   // 0 → 5 (오른쪽), 5 → 85 (아래), 동물 1: 15 → 255 (아래)
   const moves = [
     { a: 0, d: 1, from: 0, to: 5 },
@@ -224,28 +239,34 @@ describe("stepFrames", () => {
     { a: 1, d: 2, from: 15, to: 255 },
   ]
   it("밀린 이동을 한 번씩 거치는 프레임(지금 위치 제외, 끝 포함)", () => {
-    expect(stepFrames([0, 15, 240, 250], [85, 255, 240, 250], moves)).toEqual([
+    expect(stepFrames(open, [0, 15, 240, 250], [85, 255, 240, 250], moves)?.map((f) => f.positions)).toEqual([
       [5, 15, 240, 250],
       [85, 15, 240, 250],
       [85, 255, 240, 250],
     ])
   })
   it("이미 반영된 이동은 건너뛴다", () => {
-    expect(stepFrames([5, 15, 240, 250], [85, 255, 240, 250], moves)).toEqual([
+    expect(stepFrames(open, [5, 15, 240, 250], [85, 255, 240, 250], moves)?.map((f) => f.positions)).toEqual([
       [85, 15, 240, 250],
       [85, 255, 240, 250],
     ])
   })
   it("이동 하나면 프레임 하나", () => {
-    expect(stepFrames([85, 15, 240, 250], [85, 255, 240, 250], moves)).toEqual([[85, 255, 240, 250]])
+    expect(stepFrames(open, [85, 15, 240, 250], [85, 255, 240, 250], moves)?.map((f) => f.positions)).toEqual([[85, 255, 240, 250]])
   })
   it("이동 기록으로 설명되지 않으면(되돌리기, 실패로 원위치 등) null", () => {
-    expect(stepFrames([85, 255, 240, 250], [0, 15, 240, 250], moves)).toBeNull()
-    expect(stepFrames([0, 15, 240, 250], [85, 255, 240, 250], [])).toBeNull()
-    expect(stepFrames([0, 15, 240, 251], [85, 255, 240, 250], moves)).toBeNull()
+    expect(stepFrames(open, [85, 255, 240, 250], [0, 15, 240, 250], moves)).toBeNull()
+    expect(stepFrames(open, [0, 15, 240, 250], [85, 255, 240, 250], [])).toBeNull()
+    expect(stepFrames(open, [0, 15, 240, 251], [85, 255, 240, 250], moves)).toBeNull()
+  })
+  it("꺾이는 이동은 지나간 칸마다 프레임으로 펼친다", () => {
+    const board: Board = { walls: new Array(256).fill(0), targets: [], tiles: { snow: [], slopes: [{ cell: 85, color: 1, kind: "/" }], tunnels: [] } }
+    // 동물 0: 80 에서 오른쪽, 85 경사판에서 위로 꺾여 5 에서 멈춤
+    const frames = stepFrames(board, [80, 255, 254, 253], [5, 255, 254, 253], [{ a: 0, d: 1, from: 80, to: 5 }])
+    expect(frames?.map((f) => f.positions[0])).toEqual([85, 5])
   })
   it("같은 위치면 null", () => {
-    expect(stepFrames([85, 255, 240, 250], [85, 255, 240, 250], moves)).toBeNull()
+    expect(stepFrames(open, [85, 255, 240, 250], [85, 255, 240, 250], moves)).toBeNull()
   })
 })
 
@@ -285,5 +306,167 @@ describe("createResponseGate", () => {
     const after = gate.begin()
     expect(gate.accept(before)).toBe(false)
     expect(gate.accept(after)).toBe(true)
+  })
+})
+
+const emptyBoard: Board = { walls: new Array(256).fill(0), targets: [] }
+
+describe("engineBoard", () => {
+  const base = generateBoard(seeded(3))
+  const iceBoard = (round: IceRound | null): IceBoard => ({
+    status: "playing",
+    target_count: 17,
+    mode: "carry",
+    walls: base.walls,
+    targets: base.targets,
+    positions: [0, 15, 240, 255],
+    used: [],
+    round,
+    standings: [],
+    participant_count: 1,
+  })
+  it("라운드의 타일을 담는다", () => {
+    const tiles: Tiles = { snow: [40], slopes: [], tunnels: [[50, 60]] }
+    expect(engineBoard(iceBoard(round({ tiles })))).toEqual({ walls: base.walls, targets: base.targets, tiles })
+  })
+  it("라운드가 없으면 타일 없음", () => {
+    expect(engineBoard(iceBoard(null))).toEqual({ walls: base.walls, targets: base.targets, tiles: NO_TILES })
+  })
+  it("보드가 시작 전이면 null", () => {
+    expect(engineBoard({ ...iceBoard(null), walls: null, targets: null })).toBeNull()
+  })
+})
+
+describe("rulesOf", () => {
+  it("라운드 없음", () => {
+    expect(rulesOf(null)).toEqual({ counts: NO_COUNTS, bonus: false })
+  })
+  it("타일 없음", () => {
+    expect(rulesOf(round({}))).toEqual({ counts: NO_COUNTS, bonus: false })
+  })
+  it("눈더미 3·경사판 2·굴 2쌍", () => {
+    const tiles: Tiles = {
+      snow: [1, 2, 3],
+      slopes: [
+        { cell: 4, color: 0, kind: "/" },
+        { cell: 5, color: 1, kind: "\\" },
+      ],
+      tunnels: [
+        [6, 7],
+        [8, 9],
+      ],
+    }
+    expect(rulesOf(round({ tiles }))).toEqual({ counts: { snow: 3, slope: 2, tunnel: 2 }, bonus: false })
+  })
+  it("보너스만", () => {
+    expect(rulesOf(round({ bonus: true }))).toEqual({ counts: NO_COUNTS, bonus: true })
+  })
+})
+
+describe("prepareRound", () => {
+  const base = generateBoard(seeded(3))
+  const iceBoard: IceBoard = {
+    status: "playing",
+    target_count: 17,
+    mode: "carry",
+    walls: base.walls,
+    targets: base.targets,
+    positions: [0, 15, 240, 255],
+    used: [],
+    round: null,
+    standings: [],
+    participant_count: 1,
+  }
+  const counts = { snow: 3, slope: 0, tunnel: 0 }
+  it("해가 없으면 같은 목표·배치로 타일만 다시 만든다", async () => {
+    const plan = nextRoundPlan(iceBoard, counts, seeded(9))
+    const seen: Board[] = []
+    const solveFn = async (b: Board) => {
+      seen.push(b)
+      return seen.length < 3 ? { moves: null } : { moves: [{ animal: 0, dir: 1 as const }] }
+    }
+    const r = await prepareRound(iceBoard, counts, solveFn, seeded(9))
+    expect(seen).toHaveLength(3)
+    expect(r.target).toBe(plan.target)
+    expect(r.positions).toEqual(plan.positions)
+    expect(r.moves).toEqual([{ animal: 0, dir: 1 }])
+    expect(r.tiles).toEqual(seen[2].tiles)
+    expect(r.tiles).not.toEqual(plan.tiles)
+    expect(seen[0].tiles).toEqual(plan.tiles)
+    // 새 타일에서 목표가 이미 풀렸거나 한 번에 닿는 경우는 버려진다
+    for (const b of seen) expect(reachesWithin1(b, r.positions, base.targets[r.target]) || isSolved(base.targets[r.target], r.positions)).toBe(false)
+  })
+  it("끝내 해가 없으면 처음 계획과 moves null (재시도는 3번까지)", async () => {
+    const plan = nextRoundPlan(iceBoard, counts, seeded(9))
+    let calls = 0
+    const r = await prepareRound(iceBoard, counts, async () => (calls++, { moves: null }), seeded(9))
+    expect(calls).toBeLessThanOrEqual(4)
+    expect(calls).toBeGreaterThanOrEqual(1)
+    expect(r).toEqual({ ...plan, moves: null })
+  })
+  it("타일이 없으면 재시도하지 않는다", async () => {
+    let calls = 0
+    const r = await prepareRound(iceBoard, NO_COUNTS, async () => (calls++, { moves: null }), seeded(9))
+    expect(calls).toBe(1)
+    expect(r.moves).toBeNull()
+    expect(r.tiles).toEqual(NO_TILES)
+  })
+  it("첫 시도에 해가 있으면 그대로", async () => {
+    let calls = 0
+    const r = await prepareRound(iceBoard, counts, async () => (calls++, { moves: [] }), seeded(9))
+    expect(calls).toBe(1)
+    expect(r.moves).toEqual([])
+  })
+})
+
+describe("expandMove", () => {
+  const others = [0, 255, 254, 253]
+  const at = (cell: number) => [cell, ...others.slice(1)]
+  it("타일이 없으면 끝 칸 프레임 하나", () => {
+    expect(expandMove(emptyBoard, at(80), { animal: 0, dir: 1 })).toEqual([{ positions: at(95), teleport: false }])
+  })
+  it("경사판은 꺾이는 칸을 지나 끝 칸", () => {
+    const board: Board = { ...emptyBoard, tiles: { snow: [], slopes: [{ cell: 85, color: 1, kind: "/" }], tunnels: [] } }
+    expect(expandMove(board, at(80), { animal: 0, dir: 1 })).toEqual([
+      { positions: at(85), teleport: false },
+      { positions: at(5), teleport: false },
+    ])
+  })
+  it("굴은 입구, 출구(teleport), 끝 칸", () => {
+    const board: Board = { ...emptyBoard, tiles: { snow: [], slopes: [], tunnels: [[83, 90]] } }
+    expect(expandMove(board, at(80), { animal: 0, dir: 1 })).toEqual([
+      { positions: at(83), teleport: false },
+      { positions: at(90), teleport: true },
+      { positions: at(95), teleport: false },
+    ])
+  })
+  it("출구에서 바로 멈추면 그 프레임이 teleport 로 하나", () => {
+    const board: Board = { ...emptyBoard, tiles: { snow: [], slopes: [], tunnels: [[83, 95]] } }
+    expect(expandMove(board, at(80), { animal: 0, dir: 1 })).toEqual([
+      { positions: at(83), teleport: false },
+      { positions: at(95), teleport: true },
+    ])
+  })
+  it("제자리 이동은 프레임이 없다", () => {
+    expect(expandMove(emptyBoard, at(95), { animal: 0, dir: 1 })).toEqual([])
+  })
+})
+
+describe("replayFrames with tiles", () => {
+  it("마지막 위치는 applyMoves", () => {
+    const board: Board = { ...emptyBoard, tiles: { snow: [], slopes: [], tunnels: [[83, 90]] } }
+    const moves: Move[] = [
+      { animal: 0, dir: 1 },
+      { animal: 0, dir: 3 },
+    ]
+    const frames = replayFrames(board, [80, 255, 254, 253], moves)
+    expect(frames[frames.length - 1].positions).toEqual(applyMoves(board, [80, 255, 254, 253], moves))
+    expect(frames.some((f) => f.teleport)).toBe(true)
+  })
+})
+
+describe("resultLine bonus", () => {
+  it("보너스를 받았으면 문구", () => {
+    expect(resultLine(round({ outcome: "success", demo: demo(3), solution_len: 3, bonus: true, bonus_awarded: true }))).toBe("최단 해! 보너스 +1")
   })
 })

@@ -2,7 +2,7 @@
 
 import { ensureSession, getSupabase, type BuzzerRole } from "@/lib/supabase/client"
 import type { Market } from "../hidden-market"
-import type { Board, Move } from "../ice-slide"
+import type { Board, Move, Tiles } from "../ice-slide"
 import type {
   IceBidResult,
   IceBoardView,
@@ -181,13 +181,23 @@ export function partyApi(role: BuzzerRole) {
       call<void>("ice_configure", { p_code: code, p_target_count: targetCount, p_mode: mode }),
     startIce: (code: string, board: Board) =>
       call<void>("ice_start", { p_code: code, p_walls: board.walls, p_targets: board.targets }),
-    openIceRound: (code: string, number: number, target: number, positions: number[], solution: Move[] | null) =>
+    openIceRound: (
+      code: string,
+      number: number,
+      target: number,
+      positions: number[],
+      solution: Move[] | null,
+      tiles: Tiles,
+      bonus: boolean,
+    ) =>
       call<void>("ice_open_round", {
         p_code: code,
         p_number: number,
         p_target: target,
         p_positions: positions,
         p_solution: solution === null ? null : solution.map((m) => [m.animal, m.dir]),
+        p_tiles: tiles,
+        p_bonus: bonus,
       }),
     skipIce: (code: string, number: number) => call<void>("ice_skip", { p_code: code, p_number: number }),
     closeIceBidding: (code: string, number: number) => call<void>("ice_close_bidding", { p_code: code, p_number: number }),

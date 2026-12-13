@@ -16,8 +16,8 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { cn } from "@/lib/utils"
 import { usePolling, useWakeLock } from "@/lib/buzzer/hooks"
 import { broadcastCooldownLeft } from "@/lib/buzzer/logic"
-import { DEMO_SECS, generateBoard, SOLVE_MAX_DEPTH, TARGET_COUNTS, type Board, type Move, type PositionMode } from "@/lib/game/ice-slide"
-import { ANIMAL_NAMES, ICE_BASE_PATH, nextRoundPlan, resultLine, targetLabel } from "@/lib/game/ice-slide-online"
+import { DEMO_SECS, generateBoard, NO_COUNTS, SOLVE_MAX_DEPTH, TARGET_COUNTS, type Board, type Move, type PositionMode } from "@/lib/game/ice-slide"
+import { ANIMAL_NAMES, engineBoard, ICE_BASE_PATH, nextRoundPlan, resultLine, targetLabel } from "@/lib/game/ice-slide-online"
 import { describePartyError, partyApi, partyErrorCode, type PartyHostLinks } from "@/lib/game/party/api"
 import { useRemainingSeconds } from "@/lib/game/party/hooks"
 import { isFatalPartyError, stopWhenGone } from "@/lib/game/party/logic"
@@ -140,17 +140,18 @@ function IceHostRoom({ code }: { code: string }) {
   const openRound = useCallback(
     async (b: IceBoard, number: number) => {
       if (!b.walls || !b.targets) return
-      const engine: Board = { walls: b.walls, targets: b.targets }
-      const plan = nextRoundPlan(b)
+      // 타일·보너스 설정 화면은 다음 작업에서 붙인다. 지금은 타일 없음
+      const plan = nextRoundPlan(b, NO_COUNTS)
       let solution: Move[] | null
       setSolving(true)
       try {
+        const engine: Board = { walls: b.walls, targets: b.targets, tiles: plan.tiles }
         solution = (await solveInWorker(engine, plan.positions, engine.targets[plan.target])).moves
       } finally {
         setSolving(false)
       }
       await waitCooldown()
-      await api.openIceRound(code, number, plan.target, plan.positions, solution)
+      await api.openIceRound(code, number, plan.target, plan.positions, solution, plan.tiles, false)
     },
     [api, code, waitCooldown],
   )
@@ -193,7 +194,7 @@ function IceHostRoom({ code }: { code: string }) {
   const joinUrl = origin ? `${origin}${ICE_BASE_PATH}/${code}` : ""
   const lobby = board.status === "lobby"
   const ended = board.status === "ended"
-  const engine: Board | null = board.walls && board.targets ? { walls: board.walls, targets: board.targets } : null
+  const engine: Board | null = engineBoard(board)
   const target = round && board.targets ? board.targets[round.target] : null
   const roundNo = round?.number ?? 0
   const canOpen = playing && (!round || round.phase === "result") && roundNo < board.target_count
