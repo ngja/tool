@@ -217,6 +217,11 @@ const categories: Category[] = [
         description: "숨은 규칙 거래소 - 주가의 숨은 규칙을 추리해 가장 큰 자산 만들기",
         url: "/game/hidden-market",
       },
+      {
+        title: "Ice Slide",
+        description: "얼음판 대소동 - 가장 적은 횟수로 동물을 목표까지 미끄러뜨리기",
+        url: "/game/ice-slide",
+      },
     ],
   },
 ]

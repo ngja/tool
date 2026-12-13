@@ -187,6 +187,10 @@ const items: MenuItem[] = [
         title: "Hidden Market",
         url: "/game/hidden-market",
       },
+      {
+        title: "Ice Slide",
+        url: "/game/ice-slide",
+      },
     ],
   },
 ]

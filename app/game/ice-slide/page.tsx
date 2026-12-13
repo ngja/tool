@@ -1,0 +1,67 @@
+"use client"
+
+import { Footprints, Snowflake, Smartphone, Timer, Trophy } from "lucide-react"
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { ICE_BASE_PATH } from "@/lib/game/ice-slide-online"
+import { OnlineCard } from "../_party/online-card"
+
+const FEATURES = [
+  { icon: Snowflake, title: "미끄러지는 이동", text: "동물은 벽이나 다른 동물에 부딪힐 때까지 멈추지 못해요. 목표 칸에 멈춰야 도착이에요." },
+  { icon: Timer, title: "1분 입찰", text: "몇 번 만에 갈 수 있는지 외쳐요. 더 적은 수가 나오면 타이머가 다시 60초로 돌아가요." },
+  { icon: Smartphone, title: "내 폰으로 시연", text: "가장 적게 부른 사람이 자기 휴대폰으로 직접 움직여 보여 줘요. 되돌리기도 돼요." },
+  { icon: Trophy, title: "최단 해 공개", text: "더 짧은 해가 있었으면 결과 화면에서 경로를 재생해 알려 줘요." },
+]
+
+export default function IceSlidePage() {
+  return (
+    <div className="space-y-6">
+      <div>
+        <h1 className="text-3xl font-bold tracking-tight">Ice Slide</h1>
+        <p className="text-muted-foreground">얼음판 대소동 · 빙판 위 동물들을 가장 적은 횟수로 목표까지 미끄러뜨리세요</p>
+      </div>
+
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px] lg:items-start">
+        <div className="space-y-6">
+          <div className="grid gap-4 sm:grid-cols-2">
+            {FEATURES.map(({ icon: Icon, title, text }) => (
+              <Card key={title}>
+                <CardHeader className="pb-2">
+                  <CardTitle className="flex items-center gap-2 text-base">
+                    <Icon className="h-4 w-4 text-primary" />
+                    {title}
+                  </CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <p className="text-sm text-muted-foreground">{text}</p>
+                </CardContent>
+              </Card>
+            ))}
+          </div>
+
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                <Footprints className="h-4 w-4" />
+                게임 방법
+              </CardTitle>
+              <CardDescription>온라인 방에서 진행자 1명(플레이하지 않음)과 참가자들이 휴대폰으로 해요</CardDescription>
+            </CardHeader>
+            <CardContent>
+              <ol className="list-decimal space-y-1.5 pl-5 text-sm text-muted-foreground">
+                <li>16×16 빙판에 여우, 개구리, 펭귄, 병아리 4마리가 있어요. 동물을 한 방향으로 움직이면 벽, 가운데 이글루, 다른 동물에 막힐 때까지 미끄러져요. 목표가 아닌 동물을 움직여도 횟수에 들어가요.</li>
+                <li>라운드마다 목표(색과 모양)가 하나 공개돼요. 그 색 동물(무지개 목표는 아무 동물)이 목표 칸에 멈추면 도착이에요. 지나가기만 하면 아니에요.</li>
+                <li>모두 머릿속으로 풀어 보고 &quot;N번 만에 갈 수 있다&quot;를 입찰해요. 첫 입찰부터 60초 타이머가 돌고, 더 적은 수가 나오면 다시 60초로 돌아가요. 입찰은 낮추기만 할 수 있어요.</li>
+                <li>타이머가 끝나면 가장 적게 부른 사람(같으면 먼저 부른 사람)이 3초 준비 뒤 60초 안에 자기 휴대폰으로 시연해요. 입찰한 횟수 안에 도착하면 그 순간 성공이에요. 되돌리기는 마지막 이동을 하나씩 취소해요.</li>
+                <li>시간이 끝나거나 포기하면 동물이 라운드 시작 위치로 돌아가고 다음 입찰자가 시연해요. 성공하면 그 목표를 얻어요. 아무도 성공하지 못하면 목표는 버려지고 최적해를 보여 줘요.</li>
+                <li>진행자는 입찰 중 &quot;입찰 마감&quot;으로 바로 시연으로 넘길 수 있어요. 위치 모드는 이어가기(앞 라운드가 끝난 위치에서 시작) 또는 매 라운드 무작위 중에서 골라요.</li>
+                <li>목표를 모두 쓰면 끝나요. 얻은 목표가 가장 많은 사람이 이겨요. 게임 중에도 새로 들어올 수 있어요.</li>
+              </ol>
+            </CardContent>
+          </Card>
+        </div>
+
+        <OnlineCard game="ice" basePath={ICE_BASE_PATH} />
+      </div>
+    </div>
+  )
+}
