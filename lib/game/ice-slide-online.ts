@@ -1,6 +1,6 @@
 // 얼음판 대소동 온라인 화면용 순수 함수: 이름, 경로 재생 프레임, 결과 문구, 다음 라운드 계획.
-import { applyMove, planRound, SOLVE_MAX_DEPTH, type Board, type Move, type Positions, type Target } from "./ice-slide"
-import type { IceBoard, IceRound } from "./party/types"
+import { applyMove, planRound, SOLVE_MAX_DEPTH, type Board, type Dir, type Move, type Positions, type Target } from "./ice-slide"
+import type { IceBoard, IceDemoMove, IceRound } from "./party/types"
 
 export const ICE_BASE_PATH = "/game/ice-slide"
 
@@ -23,6 +23,16 @@ export function replayFrames(board: Board, start: Positions, moves: Move[]): Pos
     frames.push(cur)
   }
   return frames
+}
+
+/** 서버 시연 이동 {a, d, from, to} → replayFrames 용 Move */
+export function toMoves(moves: IceDemoMove[]): Move[] {
+  return moves.map((m) => ({ animal: m.a, dir: m.d as Dir }))
+}
+
+/** 라운드 최단 해 [[동물, 방향], ...] → Move. 없으면 빈 배열 */
+export function solutionMoves(solution: [number, number][] | null): Move[] {
+  return (solution ?? []).map(([animal, dir]) => ({ animal, dir: dir as Dir }))
 }
 
 /** 결과 화면 한 줄. 결과(phase = result) 전에는 빈 문자열 */

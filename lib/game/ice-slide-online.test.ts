@@ -8,7 +8,9 @@ import {
   nextRoundPlan,
   replayFrames,
   resultLine,
+  solutionMoves,
   targetLabel,
+  toMoves,
 } from "./ice-slide-online"
 import type { IceBoard, IceRound } from "./party/types"
 
@@ -58,6 +60,44 @@ describe("replayFrames", () => {
   })
   it("이동이 없으면 시작만", () => {
     expect(replayFrames(board, start, [])).toEqual([start])
+  })
+})
+
+describe("toMoves / solutionMoves", () => {
+  it("시연 이동 {a,d,from,to} 를 Move 로", () => {
+    expect(
+      toMoves([
+        { a: 2, d: 1, from: 10, to: 15 },
+        { a: 0, d: 3, from: 40, to: 32 },
+      ]),
+    ).toEqual([
+      { animal: 2, dir: 1 },
+      { animal: 0, dir: 3 },
+    ])
+    expect(toMoves([])).toEqual([])
+  })
+  it("최단 해 [동물, 방향] 을 Move 로, null 이면 빈 배열", () => {
+    expect(
+      solutionMoves([
+        [1, 0],
+        [3, 2],
+      ]),
+    ).toEqual([
+      { animal: 1, dir: 0 },
+      { animal: 3, dir: 2 },
+    ])
+    expect(solutionMoves(null)).toEqual([])
+  })
+  it("시연 이동을 재생하면 기록된 도착 칸과 같다", () => {
+    const board = generateBoard(seeded(11))
+    const start = [0, 15, 240, 255]
+    const moves: Move[] = [
+      { animal: 0, dir: 2 },
+      { animal: 3, dir: 0 },
+    ]
+    const frames = replayFrames(board, start, moves)
+    const demoMoves = moves.map((m, i) => ({ a: m.animal, d: m.dir, from: frames[i][m.animal], to: frames[i + 1][m.animal] }))
+    expect(replayFrames(board, start, toMoves(demoMoves))).toEqual(frames)
   })
 })
 
