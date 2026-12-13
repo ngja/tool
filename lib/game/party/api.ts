@@ -2,7 +2,16 @@
 
 import { ensureSession, getSupabase, type BuzzerRole } from "@/lib/supabase/client"
 import type { Market } from "../hidden-market"
+import type { Board, Move } from "../ice-slide"
 import type {
+  IceBidResult,
+  IceBoardView,
+  IceBoardViewUnchanged,
+  IceGiveUpResult,
+  IceHostView,
+  IceMoveResult,
+  IceMyView,
+  IceUndoResult,
   MarketBoardView,
   MarketBoardViewUnchanged,
   MarketHostView,
@@ -166,6 +175,32 @@ export function partyApi(role: BuzzerRole) {
       call<MarketBoardView | MarketBoardViewUnchanged>("stock_get_board_view", { p_code: code, p_known_version: knownVersion ?? null }),
     getMarketHostView: (code: string) => call<MarketHostView>("stock_get_host_view", { p_code: code }),
     getMarketMyView: (code: string) => call<MarketMyView>("stock_get_my_view", { p_code: code }),
+
+    // 얼음판 대소동(game ice)
+    configureIce: (code: string, targetCount: number, mode: "carry" | "random") =>
+      call<void>("ice_configure", { p_code: code, p_target_count: targetCount, p_mode: mode }),
+    startIce: (code: string, board: Board) =>
+      call<void>("ice_start", { p_code: code, p_walls: board.walls, p_targets: board.targets }),
+    openIceRound: (code: string, number: number, target: number, positions: number[], solution: Move[] | null) =>
+      call<void>("ice_open_round", {
+        p_code: code,
+        p_number: number,
+        p_target: target,
+        p_positions: positions,
+        p_solution: solution === null ? null : solution.map((m) => [m.animal, m.dir]),
+      }),
+    skipIce: (code: string, number: number) => call<void>("ice_skip", { p_code: code, p_number: number }),
+    closeIceBidding: (code: string, number: number) => call<void>("ice_close_bidding", { p_code: code, p_number: number }),
+    tickIce: (code: string, number: number) => call<void>("ice_tick", { p_code: code, p_number: number }),
+    bidIce: (code: string, value: number) => call<IceBidResult>("ice_bid", { p_code: code, p_value: value }),
+    moveIce: (code: string, animal: number, dir: number) =>
+      call<IceMoveResult>("ice_move", { p_code: code, p_animal: animal, p_dir: dir }),
+    undoIce: (code: string) => call<IceUndoResult>("ice_undo", { p_code: code }),
+    giveUpIce: (code: string) => call<IceGiveUpResult>("ice_give_up", { p_code: code }),
+    getIceBoard: (code: string, knownVersion?: number) =>
+      call<IceBoardView | IceBoardViewUnchanged>("ice_get_board_view", { p_code: code, p_known_version: knownVersion ?? null }),
+    getIceHostView: (code: string) => call<IceHostView>("ice_get_host_view", { p_code: code }),
+    getIceMyView: (code: string) => call<IceMyView>("ice_get_my_view", { p_code: code }),
   }
 }
 

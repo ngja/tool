@@ -1,7 +1,7 @@
 import type { Rule, Segment } from "../hidden-market"
 
 /** 공용 온라인 방을 쓰는 게임 */
-export type PartyGameId = "cube" | "rect" | "flag" | "poker" | "stock"
+export type PartyGameId = "cube" | "rect" | "flag" | "poker" | "stock" | "ice"
 
 /** party_list_rooms: 게임 페이지의 열린 방 목록 한 줄 */
 export type PartyLobbyRoom = {
@@ -146,6 +146,14 @@ export type PartyEventKind =
   | "stock_started"
   | "stock_closing"
   | "stock_round"
+  | "ice_settings"
+  | "ice_started"
+  | "ice_round"
+  | "ice_bid"
+  | "ice_demo"
+  | "ice_move"
+  | "ice_undo"
+  | "ice_result"
 
 /** party:{CODE} 채널 신호. resync 는 재연결·화면 복귀 시 클라이언트가 만드는 합성 이벤트 */
 export type PartyEvent =
@@ -266,3 +274,89 @@ export type TradeResult =
   | { ok: false; reason: "closed" | "too_soon" | "no_cash" | "no_shares" | "invalid"; cooldown_ms: number }
 
 export type SecretResult = { ok: true } | { ok: false; reason: "used" | "last_round" | "closed" | "invalid" }
+
+// ── 얼음판 대소동(game ice) ──────────────────────────────────
+
+export type IceTarget = { cell: number; color: number | null; shape: number | null }
+
+export type IceBid = { participant_id: string; name: string; value: number; failed: boolean }
+
+/** 시연자의 이동 한 번. a = 동물, d = 방향, from/to = 칸 번호 */
+export type IceDemoMove = { a: number; d: number; from: number; to: number }
+
+/** 지금 시연자. 성공하면 result 에서도 남고(이동·되돌리기·입찰값), 아무도 못 얻으면 null */
+export type IceDemo = {
+  participant_id: string
+  name: string
+  bid: number | null
+  moves: IceDemoMove[]
+  undos: number
+}
+
+export type IceRound = {
+  number: number
+  /** IceBoard.targets 의 인덱스 */
+  target: number
+  start_positions: number[]
+  phase: "thinking" | "bidding" | "demo" | "result"
+  /** bidding·demo 의 남은 시간(ms). 그 밖에는 null */
+  remaining_ms: number | null
+  /** demo 의 준비 시간이 남은 ms. 0 이면 이동할 수 있다 */
+  ready_ms: number | null
+  /** 적은 수 순, 같으면 먼저 부른 순 */
+  bids: IceBid[]
+  demo: IceDemo | null
+  outcome: "success" | "none" | null
+  winner_id: string | null
+  final_positions: number[] | null
+  /** 최단 해 [[동물, 방향], ...]. 결과 전에는 null */
+  solution: [number, number][] | null
+  solution_len: number | null
+  /** 결과 뒤에만 의미가 있다. 최단 해가 상한(12번) 초과 */
+  solution_exceeded: boolean
+}
+
+export type IceStanding = { id: string; name: string; score: number; rank: number; targets: number[] }
+
+export type IceBoard = {
+  status: "lobby" | "playing" | "ended"
+  target_count: 8 | 12 | 17
+  mode: "carry" | "random"
+  /** 시작 전에는 null */
+  walls: number[] | null
+  targets: IceTarget[] | null
+  /** 지금 동물 위치. 시작 전에는 null */
+  positions: number[] | null
+  /** 지금까지 쓴 목표 인덱스(라운드 순) */
+  used: number[]
+  round: IceRound | null
+  standings: IceStanding[]
+  participant_count: number
+}
+
+export type IceRoomInfo = { code: string; listed: boolean; max_participants: number }
+export type IceBoardView = { changed: true; version: number; room: IceRoomInfo; board: IceBoard }
+export type IceBoardViewUnchanged = { changed: false; version: number }
+
+export type IceHostView = IceBoardView & {
+  host: {
+    /** 지금 라운드의 최단 해(결과 전에도). 상한 초과나 라운드 없음이면 null */
+    solution: [number, number][] | null
+    solution_len: number | null
+    solution_exceeded: boolean
+  }
+}
+
+export type IceMyView = {
+  joined: boolean
+  kicked: boolean
+  participant: { id: string; name: string } | null
+  board: IceBoard | null
+}
+
+export type IceBidResult = { ok: true; value?: number } | { ok: false; reason: "closed" | "invalid" | "not_lower" }
+export type IceMoveResult =
+  | { ok: true; positions: number[]; solved: boolean }
+  | { ok: false; reason: "not_demo" | "not_ready" | "closed" | "limit" | "no_move" | "invalid" }
+export type IceUndoResult = { ok: true; positions?: number[] } | { ok: false; reason: "not_demo" | "closed" | "empty" }
+export type IceGiveUpResult = { ok: true } | { ok: false; reason: "not_demo" }
