@@ -51,12 +51,12 @@ const DY = [-1, 0, 1, 0]
 const DIRS: Dir[] = [0, 1, 2, 3]
 const STEP = [-SIZE, 1, SIZE, -1]
 /** 경사판에서 꺾인 방향: DEFLECT[kind][들어온 방향] */
-const DEFLECT: Record<Slope["kind"], Dir[]> = { "/": [1, 0, 3, 2], "\\": [3, 2, 1, 0] }
+export const DEFLECT: Readonly<Record<Slope["kind"], readonly Dir[]>> = { "/": [1, 0, 3, 2], "\\": [3, 2, 1, 0] }
 
 const inBoard = (x: number, y: number) => x >= 0 && x < SIZE && y >= 0 && y < SIZE
 
 /** cell 에서 dir 쪽이 벽이거나 판 밖인가 */
-function blocked(walls: number[], cell: number, dir: Dir): boolean {
+export function blocked(walls: number[], cell: number, dir: Dir): boolean {
   if (walls[cell] & (1 << dir)) return true
   return !inBoard((cell % SIZE) + DX[dir], Math.floor(cell / SIZE) + DY[dir])
 }

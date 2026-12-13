@@ -3,11 +3,13 @@
 import {
   ANIMAL_COUNT,
   CELLS,
+  DEFLECT,
   NO_TILES,
   SIZE,
   SLIDE_STEP_LIMIT,
   SOLVE_MAX_DEPTH,
   SOLVE_MAX_STATES,
+  blocked,
   isSolved,
   type Board,
   type Dir,
@@ -72,11 +74,8 @@ function hasTiles(board: Board): boolean {
  */
 export type PathTable = { start: Uint32Array; len: Uint16Array; end: Uint8Array; cells: Uint8Array; stops: Uint8Array }
 
-/** 경사판에서 꺾인 방향: [kind][들어온 방향] (0 = "/", 1 = "\\") */
-const DEFLECT = [
-  [1, 0, 3, 2],
-  [3, 2, 1, 0],
-]
+/** slopeKind 번호(0 = "/", 1 = "\\")별 꺾임표 */
+const DEFLECT_BY_KIND = [DEFLECT["/"], DEFLECT["\\"]]
 
 export function pathTable(board: Board): PathTable {
   const walls = board.walls
@@ -95,12 +94,6 @@ export function pathTable(board: Board): PathTable {
   for (const [a, b] of tiles.tunnels) {
     if (tunnelExit[a] < 0) tunnelExit[a] = b
     if (tunnelExit[b] < 0) tunnelExit[b] = a
-  }
-  const blocked = (cell: number, dir: number): boolean => {
-    if (walls[cell] & (1 << dir)) return true
-    const x = (cell & 15) + (dir === 1 ? 1 : dir === 3 ? -1 : 0)
-    const y = (cell >> 4) + (dir === 2 ? 1 : dir === 0 ? -1 : 0)
-    return x < 0 || x >= SIZE || y < 0 || y >= SIZE
   }
 
   const count = CELLS * 4 * ANIMAL_COUNT
@@ -125,10 +118,10 @@ export function pathTable(board: Board): PathTable {
         }
         // slidePath 와 같은 순서: 벽 → 점유 → 눈더미 → 다른 색 경사판 → 굴 → 한 칸
         let c = from
-        let d = dir
+        let d = dir as Dir
         let steps = 0
         for (; steps < SLIDE_STEP_LIMIT; steps++) {
-          if (blocked(c, d)) break
+          if (blocked(walls, c, d)) break
           const n = c + STEP[d]
           check(n, c)
           if (snow[n]) {
@@ -136,8 +129,8 @@ export function pathTable(board: Board): PathTable {
             break
           }
           if (slopeKind[n] >= 0 && slopeColor[n] !== color) {
-            const d2 = DEFLECT[slopeKind[n]][d]
-            if (blocked(n, d2)) break
+            const d2 = DEFLECT_BY_KIND[slopeKind[n]][d]
+            if (blocked(walls, n, d2)) break
             check(n + STEP[d2], c)
             c = n
             d = d2
@@ -273,7 +266,7 @@ export function solve(
   const pack = (p: ArrayLike<number>) => (p[0] | (p[1] << 8) | (p[2] << 16) | (p[3] << 24)) >>> 0
 
   const cur = new Uint8Array(ANIMAL_COUNT)
-  const normKey = (p: Uint8Array) =>
+  const plainKey = (p: Uint8Array) =>
     color === null
       ? keyOf(p[0], p[1], p[2], p[3])
       : keyOf(
@@ -282,6 +275,31 @@ export function solve(
           p[color <= 1 ? 2 : 1],
           p[color <= 2 ? 3 : 2],
         )
+
+  // 경사판은 제 색에게만 평범한 칸이라, 경사판이 있으면 동물을 맞바꾼 상태가 같은 상태가 아니다.
+  // 어느 경사판 색도 아닌 동물(모든 경사판에서 꺾임)끼리만 맞바꿀 수 있다: 그 자리 값만 정렬하고
+  // 나머지(색 목표면 목표 동물 포함)는 제자리에 둔다.
+  const slopeColors = new Set((board.tiles?.slopes ?? []).map((s) => s.color))
+  const swap =
+    slopeColors.size === 0
+      ? null
+      : Array.from({ length: ANIMAL_COUNT }, (_, a) => a).filter((a) => a !== color && !slopeColors.has(a))
+  const scratch = new Uint8Array(ANIMAL_COUNT)
+  const slopeKey = (p: Uint8Array): number => {
+    scratch.set(p)
+    const sw = swap!
+    for (let i = 1; i < sw.length; i++) {
+      const v = scratch[sw[i]]
+      let j = i - 1
+      while (j >= 0 && scratch[sw[j]] > v) {
+        scratch[sw[j + 1]] = scratch[sw[j]]
+        j--
+      }
+      scratch[sw[j + 1]] = v
+    }
+    return pack(scratch)
+  }
+  const normKey = swap ? slopeKey : plainKey
 
   const path = (parent: number, move: number): Move[] => {
     const moves: Move[] = [{ animal: move >> 2, dir: (move & 3) as Dir }]
