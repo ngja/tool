@@ -110,7 +110,7 @@ export function BoardTiles({ tiles, unit, at }: { tiles: Tiles; unit: number; at
 }
 
 /** 범례·배지용 작은 그림: 보드 빙판 색 칩 위에 그려 어두운 화면에서도 보드와 똑같이 보인다 */
-function TileChip({ size, label, children }: { size: number; label?: string; children: ReactNode }) {
+export function TileChip({ size, label, children }: { size: number; label?: string; children: ReactNode }) {
   return (
     <svg
       width={size}

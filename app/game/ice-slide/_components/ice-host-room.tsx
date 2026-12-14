@@ -1,7 +1,7 @@
 "use client"
 
-// 얼음판 대소동 진행자 화면: 진행자 링크 claim, 설정·시작, 라운드 열기(목표 뽑기 + 최단 해), 넘기기·마감·건너뛰기, 마감 tick, 최적해, 방 관리
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react"
+// 얼음판 대소동 진행자 화면: 진행자 링크 claim, 설정·시작, 라운드 규칙(특수 타일 개수·보너스), 라운드 열기(목표·타일 뽑기 + 최단 해), 넘기기·마감·건너뛰기, 마감 tick, 최적해, 방 관리
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import Link from "next/link"
 import { useRouter, useSearchParams } from "next/navigation"
 import { QRCodeSVG } from "qrcode.react"
@@ -12,12 +12,13 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Label } from "@/components/ui/label"
+import { Switch } from "@/components/ui/switch"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { cn } from "@/lib/utils"
 import { usePolling, useWakeLock } from "@/lib/buzzer/hooks"
 import { broadcastCooldownLeft } from "@/lib/buzzer/logic"
-import { DEMO_SECS, generateBoard, NO_COUNTS, SOLVE_MAX_DEPTH, TARGET_COUNTS, type Board, type Move, type PositionMode } from "@/lib/game/ice-slide"
-import { ANIMAL_NAMES, bonusLabel, engineBoard, ICE_BASE_PATH, nextRoundPlan, resultLine, targetLabel } from "@/lib/game/ice-slide-online"
+import { DEMO_SECS, generateBoard, SOLVE_MAX_DEPTH, TARGET_COUNTS, TILE_MAX, type Board, type PositionMode, type TileCounts } from "@/lib/game/ice-slide"
+import { ANIMAL_NAMES, bonusLabel, engineBoard, ICE_BASE_PATH, prepareRound, resultLine, rulesOf, targetLabel, type RoundRules } from "@/lib/game/ice-slide-online"
 import { describePartyError, partyApi, partyErrorCode, type PartyHostLinks } from "@/lib/game/party/api"
 import { useRemainingSeconds } from "@/lib/game/party/hooks"
 import { isFatalPartyError, stopWhenGone } from "@/lib/game/party/logic"
@@ -27,6 +28,7 @@ import { CloseRoomButton, ListedSwitch } from "../../_party/room-admin"
 import { Animal, TargetIcon } from "./animals"
 import { IceBigBoard } from "./ice-big-board"
 import { IceBoardSvg } from "./ice-board"
+import { RuleBadges, SlopeShape, SnowShape, TileChip, TunnelShape } from "./tiles"
 import { useDeadlineTick } from "./use-deadline-tick"
 import { solveInWorker } from "./use-solver"
 
@@ -136,28 +138,29 @@ function IceHostRoom({ code }: { code: string }) {
     [refresh, waitCooldown],
   )
 
-  // 라운드 열기: 목표·시작 배치를 뽑고 워커로 최단 해를 구해 보낸다. 같은 번호를 다시 보내면 서버가 무시하므로 재시도해도 안전
+  // 라운드 열기: 목표·시작 배치·특수 타일을 뽑고 워커로 최단 해를 구해 보낸다(해가 없으면 타일만 다시 뽑아 몇 번 더).
+  // 같은 번호를 다시 보내면 서버가 무시하므로 재시도해도 안전
   const openRound = useCallback(
-    async (b: IceBoard, number: number) => {
+    async (b: IceBoard, number: number, rules: RoundRules) => {
       if (!b.walls || !b.targets) return
-      // 타일·보너스 설정 화면은 다음 작업에서 붙인다. 지금은 타일 없음
-      const plan = nextRoundPlan(b, NO_COUNTS)
-      let solution: Move[] | null
       setSolving(true)
+      let plan: Awaited<ReturnType<typeof prepareRound>>
       try {
-        const engine: Board = { walls: b.walls, targets: b.targets, tiles: plan.tiles }
-        solution = (await solveInWorker(engine, plan.positions, engine.targets[plan.target])).moves
+        plan = await prepareRound(b, rules.counts, solveInWorker)
       } finally {
         setSolving(false)
       }
       await waitCooldown()
-      await api.openIceRound(code, number, plan.target, plan.positions, solution, plan.tiles, false)
+      await api.openIceRound(code, number, plan.target, plan.positions, plan.moves, plan.tiles, rules.bonus)
     },
     [api, code, waitCooldown],
   )
 
   const board = view?.board ?? null
   const round = board?.round ?? null
+  // 다음에 여는 라운드의 특수 타일 개수·보너스. 진행자가 바꾸기 전까지는 지금 라운드 설정(새로고침해도 이어진다)
+  const [rulesDraft, setRulesDraft] = useState<RoundRules | null>(null)
+  const rules = rulesDraft ?? rulesOf(round)
   const playing = board?.status === "playing"
   const counting = playing && !!round && (round.phase === "bidding" || round.phase === "demo")
   const seconds = useRemainingSeconds(counting ? round.remaining_ms : null)
@@ -205,9 +208,9 @@ function IceHostRoom({ code }: { code: string }) {
     void run(async () => {
       const generated = generateBoard()
       await api.startIce(code, generated)
-      await openRound({ ...board, status: "playing", walls: generated.walls, targets: generated.targets, positions: null, used: [], round: null }, 1)
+      await openRound({ ...board, status: "playing", walls: generated.walls, targets: generated.targets, positions: null, used: [], round: null }, 1, rules)
     })
-  const next = () => void run(() => openRound(board, roundNo + 1))
+  const next = () => void run(() => openRound(board, roundNo + 1, rules))
   const skip = () => round && void run(() => api.skipIce(code, round.number))
   const closeBidding = () => round && void run(() => api.closeIceBidding(code, round.number))
 
@@ -228,6 +231,8 @@ function IceHostRoom({ code }: { code: string }) {
           {board.participant_count} / {view.room.max_participants}명
         </span>
       </div>
+
+      {playing && <RuleBadges round={round} />}
 
       {(actionError || (!!error && !isFatalPartyError(errorCode))) && (
         <p className="rounded-md border border-destructive/50 bg-destructive/10 px-3 py-2 text-sm text-destructive" role="alert">
@@ -383,6 +388,19 @@ function IceHostRoom({ code }: { code: string }) {
             </CardContent>
           </Card>
 
+          <RulesCard
+            rules={rules}
+            disabled={ended}
+            note={
+              ended
+                ? "게임이 끝났어요."
+                : lobby || !round
+                  ? "게임 시작(1라운드 열기)을 누를 때의 설정이 1라운드에 적용돼요."
+                  : "바꾸면 다음 라운드부터 적용돼요. 타일은 라운드마다 새 자리에 놓여요."
+            }
+            onChange={setRulesDraft}
+          />
+
           <Card>
             <CardHeader>
               <CardTitle>방 설정</CardTitle>
@@ -479,6 +497,59 @@ function IceHostRoom({ code }: { code: string }) {
         </DialogContent>
       </Dialog>
     </div>
+  )
+}
+
+const TILE_ROWS: { key: keyof TileCounts; label: string; unit: string; icon: ReactNode }[] = [
+  { key: "snow", label: "눈더미", unit: "개", icon: <SnowShape /> },
+  { key: "slope", label: "썰매 경사판", unit: "개", icon: <SlopeShape slope={{ color: 2, kind: "/" }} /> },
+  { key: "tunnel", label: "얼음굴", unit: "쌍", icon: <TunnelShape pair={0} /> },
+]
+
+/** 다음 라운드의 특수 타일 개수(0이면 없음)와 최단 해 보너스 */
+function RulesCard({ rules, disabled, note, onChange }: { rules: RoundRules; disabled: boolean; note: string; onChange: (rules: RoundRules) => void }) {
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>라운드 규칙</CardTitle>
+        <CardDescription>{note}</CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        {TILE_ROWS.map(({ key, label, unit, icon }) => (
+          <div key={key} className="space-y-1.5">
+            <Label className="gap-1.5">
+              <TileChip size={20}>{icon}</TileChip>
+              {label}
+            </Label>
+            <ToggleGroup
+              type="single"
+              variant="outline"
+              size="sm"
+              value={String(rules.counts[key])}
+              disabled={disabled}
+              onValueChange={(v) => v && onChange({ ...rules, counts: { ...rules.counts, [key]: Number(v) } })}
+              aria-label={`${label} 개수`}
+            >
+              {Array.from({ length: TILE_MAX[key] + 1 }, (_, n) => (
+                <ToggleGroupItem key={n} value={String(n)} className="px-3">
+                  {n === 0 ? "없음" : `${n}${unit}`}
+                </ToggleGroupItem>
+              ))}
+            </ToggleGroup>
+          </div>
+        ))}
+        <p className="text-xs text-muted-foreground">
+          눈더미에 들어가면 멈추고, 경사판에서는 판 모양대로 꺾이고(같은 색 동물은 통과), 얼음굴은 같은 번호 굴로 이어져요.
+        </p>
+        <div className="space-y-1.5 border-t pt-4">
+          <div className="flex items-center justify-between gap-3">
+            <Label htmlFor="ice-bonus">최단 해 보너스</Label>
+            <Switch id="ice-bonus" checked={rules.bonus} disabled={disabled} onCheckedChange={(bonus) => onChange({ ...rules, bonus })} />
+          </div>
+          <p className="text-xs text-muted-foreground">최단 해와 같은 횟수로 성공하면 +1점. {SOLVE_MAX_DEPTH}번 안에 해답이 없는 라운드는 보너스가 없어요.</p>
+        </div>
+      </CardContent>
+    </Card>
   )
 }
 
